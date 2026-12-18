@@ -52,14 +52,14 @@ On the console, over SSH (use the release you want in place of `latest`):
 
 ```sh
 mkdir -p /data/udm-reconciler/bin && cd /data/udm-reconciler/bin
-curl -fsSLO https://github.com/OWNER/udm-reconciler/releases/latest/download/udm-reconciler-aarch64-linux
-curl -fsSLO https://github.com/OWNER/udm-reconciler/releases/latest/download/udm-reconciler-aarch64-linux.sha256
+curl -fsSLO https://github.com/walkerrandolphsmith/udm-reconciler/releases/latest/download/udm-reconciler-aarch64-linux
+curl -fsSLO https://github.com/walkerrandolphsmith/udm-reconciler/releases/latest/download/udm-reconciler-aarch64-linux.sha256
 sha256sum -c udm-reconciler-aarch64-linux.sha256      # must print: OK
 mv udm-reconciler-aarch64-linux udm-reconciler && chmod 755 udm-reconciler
 ./udm-reconciler version
 ```
 
-Replace `OWNER` with the account that publishes the repository. Files under `/data` survive reboots and
+Files under `/data` survive reboots and
 firmware updates; nothing else is installed.
 
 ## Create the API key
