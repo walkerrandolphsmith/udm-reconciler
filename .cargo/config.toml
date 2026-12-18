@@ -1,0 +1,3 @@
+# rust-lld links the static musl build from any host without a cross C toolchain.
+[target.aarch64-unknown-linux-musl]
+linker = "rust-lld"

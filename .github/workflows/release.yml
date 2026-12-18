@@ -1,0 +1,32 @@
+name: release
+# Push a tag such as v0.1.0 to publish the aarch64 build and its SHA-256 checksum.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag matches the crate version
+        run: |
+          version="$(cargo metadata --no-deps --format-version 1 | python3 -c 'import json,sys; print(json.load(sys.stdin)["packages"][0]["version"])')"
+          test "v${version}" = "${GITHUB_REF_NAME}" || { echo "tag ${GITHUB_REF_NAME} does not match Cargo.toml version ${version}"; exit 1; }
+      - run: rustup toolchain install stable --profile minimal --target aarch64-unknown-linux-musl
+      - run: cargo test
+      - name: Build
+        run: cargo build --release --target aarch64-unknown-linux-musl
+      - name: Package
+        run: |
+          mkdir dist
+          cp target/aarch64-unknown-linux-musl/release/udm-reconciler dist/udm-reconciler-aarch64-linux
+          file dist/udm-reconciler-aarch64-linux | grep -q "ARM aarch64.*statically linked"
+          (cd dist && sha256sum udm-reconciler-aarch64-linux > udm-reconciler-aarch64-linux.sha256 && sha256sum -c udm-reconciler-aarch64-linux.sha256)
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" dist/udm-reconciler-aarch64-linux dist/udm-reconciler-aarch64-linux.sha256 \
+            --title "${GITHUB_REF_NAME}" --generate-notes
