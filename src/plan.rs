@@ -119,6 +119,29 @@ pub fn writable(detail: &Value) -> Value {
     v
 }
 
+/// Inserts every key of `defaults` the object lacks, at any depth, leaving existing values alone.
+fn fill_missing(base: &mut Value, defaults: &Value) {
+    if let (Value::Object(b), Value::Object(d)) = (base, defaults) {
+        for (k, dv) in d {
+            match b.get_mut(k) {
+                Some(bv) => fill_missing(bv, dv),
+                None => {
+                    b.insert(k.clone(), dv.clone());
+                }
+            }
+        }
+    }
+}
+
+/// The PUT body for an object that exists: its own detail, the create-time settings the API requires
+/// where the console's object lacks them, then the declared values on top.
+fn update_body(live: &Value, create_defaults: &Value, want: &Value) -> Value {
+    let mut body = writable(live);
+    fill_missing(&mut body, create_defaults);
+    merge(&mut body, want);
+    body
+}
+
 pub fn merge(base: &mut Value, over: &Value) {
     match (base, over) {
         (Value::Object(b), Value::Object(o)) => {
@@ -249,8 +272,7 @@ pub fn build(cfg: &Config, live: &Live, api: &Api, env: &Env) -> Res<Result<Plan
                 let unset = unset_paths(Kind::Network, &want, e);
                 changes.extend(unset.iter().map(|p| format!("{p}: removed from the file -> unset")));
                 if !changes.is_empty() {
-                    let mut body = writable(e);
-                    merge(&mut body, &want);
+                    let mut body = update_body(e, &network_body(n, true), &want);
                     remove_paths(&mut body, &unset);
                     updates.push(Step {
                         kind: Kind::Network,
@@ -315,8 +337,7 @@ pub fn build(cfg: &Config, live: &Live, api: &Api, env: &Env) -> Res<Result<Plan
                         }
                         if !changes.is_empty() {
                             warn_unrestorable_password(&mut plan, &env.data_dir, &w.name, e);
-                            let mut body = writable(e);
-                            merge(&mut body, &want);
+                            let body = update_body(e, &wifi_body(w, true), &want);
                             updates.push(Step {
                                 kind: Kind::Wifi,
                                 name: w.name.clone(),

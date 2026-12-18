@@ -525,7 +525,7 @@ fn phase_two_moves_the_existing_wifi_name_to_iot_once_the_operator_has_left_it()
     assert_eq!(h.run(&["plan"]).code(), 0);
 }
 
-// ---- review fixes: edits, partial reads, URL, revert and password state ----------------------
+// ---- edits, partial reads, URL, revert and password state ----------------------
 
 const NARROW: &str = "apiVersion: udm-reconciler/v1alpha1\nkind: FirewallPolicy\nmetadata: {name: narrow}\nspec: {from: {zone: lab, networks: [lab]}, to: {zone: trusted, networks: [trusted], ports: [443]}, protocol: tcp, action: block, description: narrow rule, connectionStates: [NEW]}\n";
 
@@ -583,6 +583,23 @@ fn removing_or_editing_a_declared_value_reaches_the_console() {
         assert!(lab["ipv4Configuration"].get("dhcpConfiguration").is_none(), "{lab}");
         let svc = s.policies.iter().find(|p| p["name"] == "iot-to-gateway-services").unwrap();
         assert!(svc["destination"].get("trafficFilter").is_none(), "{svc}");
+    });
+
+    // Putting the dhcp block back on an object that lost it needs the API's required create settings.
+    h.set_config(|t| {
+        t.replace(
+            "  gateway: 192.168.40.1/24\n",
+            "  gateway: 192.168.40.1/24\n  dhcp: {start: 192.168.40.6, stop: 192.168.40.254}\n",
+        )
+    });
+    assert_eq!(h.run(&["plan"]).code(), 2);
+    let a = h.apply_and_confirm();
+    assert_eq!(a.code(), 0, "{}", a.all());
+    assert_eq!(h.run(&["plan"]).code(), 0);
+    h.standin.with(|s| {
+        let lab = s.networks.iter().find(|n| n["name"] == "lab").unwrap();
+        assert_eq!(lab["ipv4Configuration"]["dhcpConfiguration"]["leaseTimeSeconds"], 86400, "{lab}");
+        assert_eq!(lab["ipv4Configuration"]["dhcpConfiguration"]["pingConflictDetectionEnabled"], true, "{lab}");
     });
 
     // And a resource set to absent goes away.

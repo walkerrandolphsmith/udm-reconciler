@@ -80,9 +80,9 @@ The program refuses to run if the key file, or any WiFi password file, can be re
 
 Resources are Kubernetes-style YAML documents (`apiVersion: udm-reconciler/v1alpha1`). Start from
 [`examples/three-vlans.yaml`](examples/three-vlans.yaml): a trusted, an IoT and a lab network, a WiFi name
-for each, and explicit policies between those three zones plus each zone's access to the gateway and the
-internet. Pairs the example does not mention (for example the console's internal zone to a custom zone) keep
-the console's default rules. Every name, subnet and WiFi name in the
+for each, and explicit policies for the six pairs between those three zones, each zone's access to the internet, and IoT
+and lab access to the gateway and the internal zone. Every other pair (for example trusted to the gateway,
+or the console's internal zone to a custom zone) keeps the console's default rules. Every name, subnet and WiFi name in the
 examples is generic; use your own.
 
 | Kind | What it declares |
