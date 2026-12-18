@@ -286,6 +286,11 @@ pub fn load(text: &str) -> Result<Config, Vec<String>> {
                 }
                 console_seen = true;
                 if let Some(s) = parse_spec::<ConsoleSpec>(&label, doc.spec, &mut errors) {
+                    if let Some(u) = &s.api_url {
+                        if let Err(e) = crate::api::check_loopback_url(u) {
+                            errors.push(format!("{label}: {e}"));
+                        }
+                    }
                     cfg.console = s;
                 }
             }

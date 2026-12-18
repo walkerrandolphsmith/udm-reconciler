@@ -10,40 +10,51 @@ pub fn zone_key(name: &str) -> String {
     format!("@zone:{}", name.to_lowercase())
 }
 
-pub fn network_body(n: &Named<NetworkSpec>) -> Value {
+/// `create` adds the settings the YAML cannot express, which the API requires on a new object. An
+/// update leaves them out so an adopted object keeps what the console already holds.
+pub fn network_body(n: &Named<NetworkSpec>, create: bool) -> Value {
     let sub = Subnet::parse(&n.spec.gateway).expect("validated gateway");
     let mut v4 = json!({
-        "autoScaleEnabled": false,
         "hostIpAddress": crate::util::u32_to_ipv4(sub.host),
         "prefixLength": sub.prefix,
     });
+    if create {
+        v4["autoScaleEnabled"] = json!(false);
+    }
     if let Some(d) = &n.spec.dhcp {
         v4["dhcpConfiguration"] = json!({
             "mode": "SERVER",
             "ipAddressRange": {"start": d.start, "stop": d.stop},
-            "leaseTimeSeconds": d.lease_time_seconds.unwrap_or(86_400),
-            "pingConflictDetectionEnabled": true,
         });
+        if let Some(l) = d.lease_time_seconds.or(create.then_some(86_400)) {
+            v4["dhcpConfiguration"]["leaseTimeSeconds"] = json!(l);
+        }
+        if create {
+            v4["dhcpConfiguration"]["pingConflictDetectionEnabled"] = json!(true);
+        }
     }
-    json!({
+    let mut body = json!({
         "management": "GATEWAY",
         "name": n.name,
         "enabled": true,
-        "cellularBackupEnabled": false,
         "vlanId": n.spec.vlan_id,
         "internetAccessEnabled": n.spec.internet_access,
         "isolationEnabled": n.spec.isolation,
         "mdnsForwardingEnabled": n.spec.mdns_forwarding,
         "zoneId": zone_key(&n.spec.zone),
         "ipv4Configuration": v4,
-    })
+    });
+    if create {
+        body["cellularBackupEnabled"] = json!(false);
+    }
+    body
 }
 
 pub fn password_file(w: &Named<WifiSpec>) -> String {
     w.spec.password_file.clone().unwrap_or_else(|| w.name.clone())
 }
 
-pub fn wifi_body(w: &Named<WifiSpec>) -> Value {
+pub fn wifi_body(w: &Named<WifiSpec>, create: bool) -> Value {
     let passphrase = format!("@secret:{}", password_file(w));
     let sae = json!({"anticloggingThresholdSeconds": 5, "syncTimeSeconds": 5});
     let security = match w.spec.security {
@@ -54,23 +65,30 @@ pub fn wifi_body(w: &Named<WifiSpec>) -> Value {
             "wpa3FastRoamingEnabled": false, "saeConfiguration": sae
         }),
     };
-    json!({
+    let mut body = json!({
         "type": "STANDARD",
         "name": w.spec.ssid,
         "enabled": w.spec.enabled,
         "hideName": w.spec.hide_name,
         "clientIsolationEnabled": w.spec.client_isolation,
-        "multicastToUnicastConversionEnabled": false,
-        "uapsdEnabled": true,
-        "advertiseDeviceName": false,
-        "arpProxyEnabled": false,
-        "bssTransitionEnabled": true,
-        "channel2gLockedTo6": false,
-        "dtimPeriod2gLockedTo3": false,
         "broadcastingFrequenciesGHz": w.spec.frequencies_ghz.iter().map(|f| if f.fract() == 0.0 { json!(*f as i64) } else { json!(f) }).collect::<Vec<_>>(),
         "network": {"type": "SPECIFIC", "networkId": format!("@network:{}", w.spec.network)},
         "securityConfiguration": security,
-    })
+    });
+    if create {
+        for (k, v) in [
+            ("multicastToUnicastConversionEnabled", false),
+            ("uapsdEnabled", true),
+            ("advertiseDeviceName", false),
+            ("arpProxyEnabled", false),
+            ("bssTransitionEnabled", true),
+            ("channel2gLockedTo6", false),
+            ("dtimPeriod2gLockedTo3", false),
+        ] {
+            body[k] = json!(v);
+        }
+    }
+    body
 }
 
 pub fn zone_body(name: &str) -> Value {

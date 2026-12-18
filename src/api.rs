@@ -24,19 +24,31 @@ pub struct CurlTransport {
     scratch: PathBuf,
 }
 
+/// Accepts only `http(s)://127.0.0.1` or `localhost`, an optional numeric port and a plain path. The
+/// key is sent with certificate checks off, so the host must be exact, and the URL lands inside
+/// curl's config text, so nothing that could end its quoted string may appear.
+pub fn check_loopback_url(url: &str) -> Result<(), String> {
+    let bad = || format!("apiUrl {url:?} must be http(s)://127.0.0.1 or localhost, an optional port and a plain path");
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).ok_or_else(bad)?;
+    let (authority, path) = rest.split_once('/').map_or((rest, ""), |(a, p)| (a, p));
+    let (host, port) = authority.split_once(':').map_or((authority, None), |(h, p)| (h, Some(p)));
+    let port_ok = port.map_or(true, |p| !p.is_empty() && p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()));
+    let path_ok = path.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._~/".contains(&b));
+    if (host == "127.0.0.1" || host == "localhost") && port_ok && path_ok {
+        Ok(())
+    } else {
+        Err(bad())
+    }
+}
+
 impl CurlTransport {
     pub fn new(base: &str, key_file: &std::path::Path, scratch: PathBuf) -> Result<Self, String> {
         let key = read_secret(key_file)?;
         if !key.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) {
             return Err(format!("{} holds characters an API key never has", key_file.display()));
         }
+        check_loopback_url(base)?;
         let base = base.trim_end_matches('/').to_string();
-        if !(base.starts_with("https://127.0.0.1")
-            || base.starts_with("http://127.0.0.1")
-            || base.starts_with("https://localhost"))
-        {
-            return Err(format!("apiUrl {base} must point at this console (127.0.0.1)"));
-        }
         Ok(CurlTransport { base, key, scratch })
     }
 }

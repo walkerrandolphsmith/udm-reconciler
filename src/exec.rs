@@ -222,11 +222,31 @@ impl<'a> Runner<'a> {
                     None => Err("no before-image was kept".into()),
                 },
                 (_, Op::Delete) => match &e.restore {
-                    Some(b) => self.api.post(path, &remap_ids(b, &remap)).map(|created| {
-                        if let (Some(old), Some(new)) = (&e.id, created["id"].as_str()) {
-                            remap.insert(old.clone(), new.to_string());
+                    Some(b) => {
+                        // An earlier, interrupted revert may already have recreated it; a second POST would duplicate it.
+                        let name = b["name"].as_str().unwrap_or_default();
+                        let present = self.api.list(path).map(|l| {
+                            l.iter()
+                                .find(|o| {
+                                    o["name"].as_str() == Some(name) && o["metadata"]["origin"] != "SYSTEM_DEFINED"
+                                })
+                                .cloned()
+                        });
+                        match present {
+                            Err(err) => Err(err),
+                            Ok(Some(found)) => {
+                                if let (Some(old), Some(new)) = (&e.id, found["id"].as_str()) {
+                                    remap.insert(old.clone(), new.to_string());
+                                }
+                                Ok(())
+                            }
+                            Ok(None) => self.api.post(path, &remap_ids(b, &remap)).map(|created| {
+                                if let (Some(old), Some(new)) = (&e.id, created["id"].as_str()) {
+                                    remap.insert(old.clone(), new.to_string());
+                                }
+                            }),
                         }
-                    }),
+                    }
                     None => Err("no before-image was kept".into()),
                 },
             };

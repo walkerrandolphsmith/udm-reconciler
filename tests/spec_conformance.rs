@@ -1,6 +1,5 @@
 //! Every request body the program can build, checked against the published UniFi Network API
-//! schemas (10.1.68 and 11.0.99). Intent source: the SCR-67 builder spec requires every request
-//! body to be checked against that specification.
+//! schemas (10.1.68 and 11.0.99), so a body the console would reject fails here first.
 
 mod support;
 use serde_json::{json, Value};
@@ -42,10 +41,10 @@ fn bodies(zone_field: &str) -> Vec<(&'static str, String, Value)> {
     let ids = ids(&cfg);
     let mut out = vec![];
     for n in &cfg.networks {
-        out.push(("network", format!("Network/{}", n.name), resolved(&desired::network_body(n), &ids)));
+        out.push(("network", format!("Network/{}", n.name), resolved(&desired::network_body(n, true), &ids)));
     }
     for w in &cfg.wifi {
-        out.push(("wifi", format!("WifiBroadcast/{}", w.name), resolved(&desired::wifi_body(w), &ids)));
+        out.push(("wifi", format!("WifiBroadcast/{}", w.name), resolved(&desired::wifi_body(w, true), &ids)));
     }
     for z in &cfg.zones {
         out.push(("zone", format!("FirewallZone/{}", z.name), desired::zone_body(&z.name)));

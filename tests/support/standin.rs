@@ -24,6 +24,8 @@ pub struct State {
     pub log: Vec<(String, String)>,
     /// Fail the nth write (1-based), counting POST, PUT and DELETE.
     pub fail_write: Option<usize>,
+    /// Answer 500 to any read whose path contains this text.
+    pub fail_read: Option<String>,
     pub writes: usize,
     pub echo_passphrase: bool,
     pub spec: Spec,
@@ -57,6 +59,9 @@ pub fn seed(version: &str) -> State {
     let default_wifi = json!({
         "id": id(300), "type": "STANDARD", "name": "HomeWifi", "enabled": true, "metadata": {"origin": "USER_DEFINED"},
         "network": {"type": "NATIVE"}, "broadcastingFrequenciesGHz": [2.4, 5],
+        "hideName": false, "clientIsolationEnabled": false, "multicastToUnicastConversionEnabled": true,
+        "uapsdEnabled": false, "advertiseDeviceName": true, "arpProxyEnabled": true, "bssTransitionEnabled": false,
+        "channel2gLockedTo6": true, "dtimPeriod2gLockedTo3": true,
         "securityConfiguration": {"type": "WPA2_PERSONAL", "passphrase": "old-home-password"}
     });
     let clients = vec![
@@ -81,6 +86,7 @@ pub fn seed(version: &str) -> State {
         next: 1000,
         log: vec![],
         fail_write: None,
+        fail_read: None,
         writes: 0,
         echo_passphrase: false,
         spec: Spec::load(if version.starts_with("10.") { "10.1.68" } else { "11.0.99" }),
@@ -195,6 +201,9 @@ fn route(s: &mut State, method: &str, target: &str, body: &Value) -> (u16, Value
     let (path, query) = target.split_once('?').unwrap_or((target, ""));
     let path = path.trim_start_matches("/proxy/network/integration");
     let seg: Vec<&str> = path.trim_matches('/').split('/').collect();
+    if method == "GET" && s.fail_read.as_deref().is_some_and(|f| target.contains(f)) {
+        return (500, json!({"message": "injected read failure"}));
+    }
     if method != "GET" {
         s.writes += 1;
         if s.fail_write == Some(s.writes) {

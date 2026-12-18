@@ -39,12 +39,12 @@ impl Live {
         let mut networks = vec![];
         for n in api.list("/networks")? {
             let id = s(&n, "id").to_string();
-            networks.push(api.get(&format!("/networks/{id}")).unwrap_or(n));
+            networks.push(api.get(&format!("/networks/{id}")).map_err(|e| format!("cannot read network {id}: {e}"))?);
         }
         let mut wifi = vec![];
         for w in api.list("/wifi/broadcasts")? {
             let id = s(&w, "id").to_string();
-            wifi.push(api.get(&format!("/wifi/broadcasts/{id}")).unwrap_or(w));
+            wifi.push(api.get(&format!("/wifi/broadcasts/{id}")).map_err(|e| format!("cannot read WiFi {id}: {e}"))?);
         }
         let policies = api.list("/firewall/policies")?;
         let clients = api.list("/clients")?;

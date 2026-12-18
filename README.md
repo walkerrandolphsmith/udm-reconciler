@@ -80,7 +80,9 @@ The program refuses to run if the key file, or any WiFi password file, can be re
 
 Resources are Kubernetes-style YAML documents (`apiVersion: udm-reconciler/v1alpha1`). Start from
 [`examples/three-vlans.yaml`](examples/three-vlans.yaml): a trusted, an IoT and a lab network, a WiFi name
-for each, and one explicit firewall policy for every pair of zones. Every name, subnet and WiFi name in the
+for each, and explicit policies between those three zones plus each zone's access to the gateway and the
+internet. Pairs the example does not mention (for example the console's internal zone to a custom zone) keep
+the console's default rules. Every name, subnet and WiFi name in the
 examples is generic; use your own.
 
 | Kind | What it declares |
@@ -220,7 +222,12 @@ options: -f FILE  --data-dir DIR  -o human|json  --yes  --confirm-within 5m  --f
 Exit codes: `0` nothing pending, `1` error, `2` changes pending, `3` refused by a guard, `4` invalid config,
 `64` usage. The data directory defaults to `/data/udm-reconciler` (or `UDM_RECONCILER_DIR`).
 
-Files: `bin/`, `state/` (lock, applied-password hashes), `secrets/<name>`, `api-key`, `runs/<time>/`.
+Files: `bin/`, `state/` (lock, `applied-secrets/<name>`), `secrets/<name>`, `api-key`, `runs/<time>/`.
+All are readable by root only. WiFi passwords sit in plain text in three of them: `secrets/<name>` (your
+input), `state/applied-secrets/<name>` (the last password applied, used to notice a change and to restore it
+on a revert) and, for a run that changes or deletes a WiFi broadcast, that run's `journal.json` (the password
+to restore). A run's `before.json` also holds it on consoles that return passwords. Delete the `runs/`
+directories you no longer need for rollback.
 
 ### Out of scope
 

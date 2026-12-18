@@ -4,9 +4,9 @@ use crate::api::{Api, CurlTransport};
 use crate::config::{self, Config, Ensure, DEFAULT_API_URL};
 use crate::exec::{before_key, Befores, Journal, Runner};
 use crate::live::{is_system, s, Live};
-use crate::plan::{self, applied_hash_path, applied_secret_path, live_ids, secret_path, Env, Kind, Op, Plan};
+use crate::plan::{self, applied_secret_path, live_ids, secret_path, Env, Kind, Op, Plan};
 use crate::store::{Dirs, DEFAULT_DIR, FINAL_STATES};
-use crate::util::{now_unix, read_secret, sha256_hex, write_private};
+use crate::util::{now_unix, read_secret, write_private};
 use serde_json::{json, Value};
 use std::io::{BufRead, IsTerminal, Write};
 use std::os::unix::process::CommandExt;
@@ -431,8 +431,6 @@ fn cmd_worker(o: &Opts) -> Result<i32, Fail> {
                 if approved.steps.iter().any(|st| st.kind == Kind::Wifi && st.name == w.name && st.op != Op::Delete) {
                     let file = crate::desired::password_file(w);
                     if let Some(pw) = runner.ids.get(&format!("secret:{file}")) {
-                        let _ =
-                            write_private(&applied_hash_path(&d.root, &w.name), sha256_hex(pw.as_bytes()).as_bytes());
                         let _ = write_private(&applied_secret_path(&d.root, &w.name), pw.as_bytes());
                     }
                 }
@@ -445,6 +443,42 @@ fn cmd_worker(o: &Opts) -> Result<i32, Fail> {
             return revert_and_finish(&d, &id, &mut runner, &journal, &cfg, &approved, "not confirmed in time", &t);
         }
         std::thread::sleep(poll);
+    }
+}
+
+/// Differences between what a run left on the console (`after.json`) and what the console holds now.
+fn drift_since(api: &Api, journal: &Journal, after: &Value) -> Vec<String> {
+    let mut drift = vec![];
+    for e in journal.entries.iter().filter(|e| e.kind != Kind::Ordering && e.op != Op::Delete) {
+        let (Some(want), Some(eid)) = (after.get(format!("{}:{}", e.kind.label(), e.name)), &e.id) else { continue };
+        match api.get(&format!("{}/{eid}", e.kind.path())) {
+            Ok(now) => {
+                let mut dd = vec![];
+                crate::diff::subset_diff("", want, &now, &mut dd);
+                if !dd.is_empty() {
+                    drift.push(format!("{}/{} changed since the run: {}", e.kind.label(), e.name, dd.join("; ")));
+                }
+            }
+            Err(_) => drift.push(format!("{}/{} no longer exists", e.kind.label(), e.name)),
+        }
+    }
+    drift
+}
+
+/// After a rollback the console holds each restored WiFi password, so the applied-password state
+/// must say the same: the old password where the before-image has it, nothing where it is unknown.
+fn reset_applied_passwords(d: &Dirs, journal: &Journal) {
+    for e in journal.entries.iter().filter(|e| e.kind == Kind::Wifi) {
+        let path = applied_secret_path(&d.root, &e.name);
+        let old = e.restore.as_ref().and_then(|b| b["securityConfiguration"]["passphrase"].as_str());
+        match (e.op, old) {
+            (Op::Create, _) | (_, None) => {
+                let _ = std::fs::remove_file(&path);
+            }
+            (_, Some(pw)) => {
+                let _ = write_private(&path, pw.as_bytes());
+            }
+        }
     }
 }
 
@@ -475,6 +509,16 @@ fn revert_and_finish(
     t: &CurlTransport,
 ) -> Result<i32, Fail> {
     d.set_status(id, "reverting", why, None);
+    let after: Value = d.read_json(id, "after.json").unwrap_or(Value::Null);
+    let drift = drift_since(runner.api, journal, &after);
+    for l in &drift {
+        d.log(id, &format!("overwritten by the revert: {l}"));
+    }
+    let why = &if drift.is_empty() {
+        why.to_string()
+    } else {
+        format!("{why}; the revert overwrote changes made meanwhile: {}", drift.join("; "))
+    };
     let mut problems = runner.revert(journal, &mut |l| d.log(id, l));
     problems.extend(runner.verify_reverted(journal));
     let converged = match plan_now(cfg, d, t) {
@@ -548,20 +592,7 @@ fn cmd_rollback(o: &Opts) -> Result<i32, Fail> {
     let t = transport(&cfg, &d)?;
     let live = runtime(Live::read(&t, &cfg.console.site))?;
     let api = Api { t: &t, site: live.site_id.clone() };
-    let mut drift = vec![];
-    for e in journal.entries.iter().filter(|e| e.kind != Kind::Ordering && e.op != Op::Delete) {
-        let (Some(want), Some(eid)) = (after.get(format!("{}:{}", e.kind.label(), e.name)), &e.id) else { continue };
-        match api.get(&format!("{}/{eid}", e.kind.path())) {
-            Ok(now) => {
-                let mut dd = vec![];
-                crate::diff::subset_diff("", want, &now, &mut dd);
-                if !dd.is_empty() {
-                    drift.push(format!("{}/{} changed since the run: {}", e.kind.label(), e.name, dd.join("; ")));
-                }
-            }
-            Err(_) => drift.push(format!("{}/{} no longer exists", e.kind.label(), e.name)),
-        }
-    }
+    let drift = drift_since(&api, &journal, &after);
     if !drift.is_empty() && !o.force {
         for l in &drift {
             eprintln!("{l}");
@@ -585,6 +616,7 @@ fn cmd_rollback(o: &Opts) -> Result<i32, Fail> {
     problems.extend(runner.verify_reverted(&journal));
     d.release_lock(&format!("rollback-{id}"));
     if problems.is_empty() {
+        reset_applied_passwords(&d, &journal);
         d.set_status(&id, "rolled-back", "restored from before-images", None);
         println!("run {id} rolled back.");
         Ok(EXIT_OK)

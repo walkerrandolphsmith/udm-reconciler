@@ -94,10 +94,6 @@ pub fn secret_path(data_dir: &Path, file: &str) -> PathBuf {
     data_dir.join("secrets").join(file)
 }
 
-pub fn applied_hash_path(data_dir: &Path, ssid_resource: &str) -> PathBuf {
-    data_dir.join("state").join(format!("wifi-{ssid_resource}.sha256"))
-}
-
 pub fn live_ids(live: &Live) -> Ids {
     let mut ids = Ids::new();
     for z in &live.zones {
@@ -137,6 +133,56 @@ pub fn merge(base: &mut Value, over: &Value) {
         }
         (b, o) => *b = o.clone(),
     }
+}
+
+/// Optional fields the program writes. When the file stops declaring one, the console's value goes
+/// too; otherwise the merge into the console's own object would keep it and plan would not notice.
+fn owned_paths(kind: Kind) -> &'static [&'static str] {
+    match kind {
+        Kind::Network => &["ipv4Configuration.dhcpConfiguration"],
+        Kind::Policy => &[
+            "description",
+            "connectionStateFilter",
+            "ipProtocolScope.protocolFilter",
+            "source.trafficFilter",
+            "destination.trafficFilter",
+            "source.trafficFilter.portFilter",
+            "source.trafficFilter.networkFilter",
+            "destination.trafficFilter.portFilter",
+            "destination.trafficFilter.networkFilter",
+        ],
+        _ => &[],
+    }
+}
+
+fn at<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
+    path.split('.').try_fold(v, |cur, k| cur.get(k))
+}
+
+/// Owned paths the console holds a value for but the wish lacks, outermost first.
+fn unset_paths(kind: Kind, want: &Value, have: &Value) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for p in owned_paths(kind) {
+        let covered = out.iter().any(|o| p.starts_with(&format!("{o}.")));
+        if !covered && at(want, p).is_none() && at(have, p).is_some_and(|v| !crate::diff::is_empty(v)) {
+            out.push((*p).to_string());
+        }
+    }
+    out
+}
+
+fn remove_paths(body: &mut Value, paths: &[String]) {
+    for p in paths {
+        let (parent, leaf) = p.rsplit_once('.').unwrap_or(("", p));
+        let holder = if parent.is_empty() { Some(&mut *body) } else { at_mut(body, parent) };
+        if let Some(o) = holder.and_then(|h| h.as_object_mut()) {
+            o.remove(leaf);
+        }
+    }
+}
+
+fn at_mut<'a>(v: &'a mut Value, path: &str) -> Option<&'a mut Value> {
+    path.split('.').try_fold(v, |cur, k| cur.get_mut(k))
 }
 
 fn without_secret(body: &Value) -> Value {
@@ -192,17 +238,20 @@ pub fn build(cfg: &Config, live: &Live, api: &Api, env: &Env) -> Res<Result<Plan
                     name: n.name.clone(),
                     op: Op::Create,
                     id: None,
-                    body: Some(network_body(n)),
+                    body: Some(network_body(n, true)),
                     changes,
                     order: None,
                 });
             }
             (Ensure::Present, Some(e)) => {
-                let want = network_body(n);
-                let changes = diff_against(&want, e, &ids);
+                let want = network_body(n, false);
+                let mut changes = diff_against(&want, e, &ids);
+                let unset = unset_paths(Kind::Network, &want, e);
+                changes.extend(unset.iter().map(|p| format!("{p}: removed from the file -> unset")));
                 if !changes.is_empty() {
                     let mut body = writable(e);
                     merge(&mut body, &want);
+                    remove_paths(&mut body, &unset);
                     updates.push(Step {
                         kind: Kind::Network,
                         name: n.name.clone(),
@@ -242,7 +291,7 @@ pub fn build(cfg: &Config, live: &Live, api: &Api, env: &Env) -> Res<Result<Plan
                         w.name
                     )));
                 }
-                let want = wifi_body(w);
+                let want = wifi_body(w, found.is_none());
                 match found {
                     None => creates.push(Step {
                         kind: Kind::Wifi,
@@ -257,8 +306,8 @@ pub fn build(cfg: &Config, live: &Live, api: &Api, env: &Env) -> Res<Result<Plan
                         let mut changes = diff_against(&without_secret(&want), e, &ids);
                         let pw_changed = match e["securityConfiguration"]["passphrase"].as_str() {
                             Some(live_pw) => live_pw != secret,
-                            None => std::fs::read_to_string(applied_hash_path(&env.data_dir, &w.name))
-                                .map(|h| h.trim() != sha256_hex(secret.as_bytes()))
+                            None => std::fs::read_to_string(applied_secret_path(&env.data_dir, &w.name))
+                                .map(|applied| applied.trim() != secret)
                                 .unwrap_or(false),
                         };
                         if pw_changed {
@@ -314,10 +363,13 @@ pub fn build(cfg: &Config, live: &Live, api: &Api, env: &Env) -> Res<Result<Plan
             }
             (Ensure::Present, Some(e)) => {
                 let want = policy_body(p, live.zone_field);
-                let changes = diff_against(&want, e, &ids);
+                let mut changes = diff_against(&want, e, &ids);
+                let unset = unset_paths(Kind::Policy, &want, e);
+                changes.extend(unset.iter().map(|p| format!("{p}: removed from the file -> unset")));
                 if !changes.is_empty() {
                     let mut body = writable(e);
                     merge(&mut body, &want);
+                    remove_paths(&mut body, &unset);
                     updates.push(Step {
                         kind: Kind::Policy,
                         name: p.name.clone(),

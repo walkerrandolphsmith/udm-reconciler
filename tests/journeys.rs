@@ -1,6 +1,6 @@
 //! Journeys through the built binary against the in-process stand-in of the UniFi Network API.
-//! Intent sources: the SCR-67 builder spec (commands, guards, before-images, detached apply with
-//! confirm-or-revert, secrets) and the brief's requirement that secrets live only in root-only files.
+//! They guard the commands, the lockout and overlap guards, before-images, the detached apply with
+//! confirm-or-revert, and that secrets live only in root-only files.
 
 mod support;
 use serde_json::{json, Value};
@@ -516,6 +516,204 @@ fn phase_two_moves_the_existing_wifi_name_to_iot_once_the_operator_has_left_it()
         let iot = s.networks.iter().find(|n| n["name"] == "iot").unwrap()["id"].clone();
         let w = s.wifi.iter().find(|w| w["name"] == "HomeWifi").unwrap();
         assert_eq!(w["network"], json!({"type": "SPECIFIC", "networkId": iot}));
+        // Adopting the name keeps the radio settings the file cannot express.
+        assert_eq!(w["uapsdEnabled"], false);
+        assert_eq!(w["advertiseDeviceName"], true);
+        assert_eq!(w["channel2gLockedTo6"], true);
+        assert_eq!(w["multicastToUnicastConversionEnabled"], true);
     });
     assert_eq!(h.run(&["plan"]).code(), 0);
+}
+
+// ---- review fixes: edits, partial reads, URL, revert and password state ----------------------
+
+const NARROW: &str = "apiVersion: udm-reconciler/v1alpha1\nkind: FirewallPolicy\nmetadata: {name: narrow}\nspec: {from: {zone: lab, networks: [lab]}, to: {zone: trusted, networks: [trusted], ports: [443]}, protocol: tcp, action: block, description: narrow rule, connectionStates: [NEW]}\n";
+
+fn policy(h: &Harness, name: &str) -> Option<Value> {
+    h.standin.with(|s| s.policies.iter().find(|p| p["name"] == name).cloned())
+}
+
+#[test]
+fn removing_or_editing_a_declared_value_reaches_the_console() {
+    // The file says what the console must hold, so deleting a line must delete it there too.
+    let h = Harness::new("edit");
+    append(&h, NARROW);
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    assert_eq!(h.run(&["plan"]).code(), 0);
+    let before = policy(&h, "narrow").unwrap();
+    assert!(before["source"]["trafficFilter"]["networkFilter"].is_object(), "{before}");
+    assert!(before["destination"]["trafficFilter"]["portFilter"].is_object(), "{before}");
+
+    h.set_config(|t| {
+        t.replace(
+            NARROW,
+            &NARROW
+                .replace("{zone: lab, networks: [lab]}", "{zone: lab}")
+                .replace(", networks: [trusted], ports: [443]}", ", networks: [trusted]}")
+                .replace(", protocol: tcp", "")
+                .replace(", description: narrow rule", "")
+                .replace(", connectionStates: [NEW]", ""),
+        )
+        .replace(", ports: [53, 67, 123]}", "}")
+        .replace("  dhcp: {start: 192.168.40.6, stop: 192.168.40.254}\n", "")
+    });
+    let p = h.run(&["plan"]);
+    assert_eq!(p.code(), 2, "{}", p.all());
+    for want in [
+        "source.trafficFilter: removed from the file -> unset",
+        "destination.trafficFilter.portFilter: removed from the file -> unset",
+        "ipProtocolScope.protocolFilter: removed from the file -> unset",
+        "description: removed from the file -> unset",
+        "connectionStateFilter: removed from the file -> unset",
+        "ipv4Configuration.dhcpConfiguration: removed from the file -> unset",
+    ] {
+        assert!(p.out().contains(want), "missing {want:?} in {}", p.out());
+    }
+    assert!(!p.out().contains("Nothing to do"));
+    let a = h.apply_and_confirm();
+    assert_eq!(a.code(), 0, "{}", a.all());
+    assert_eq!(h.run(&["plan"]).code(), 0, "a re-plan after the edit must converge");
+    let after = policy(&h, "narrow").unwrap();
+    assert!(after["source"].get("trafficFilter").is_none(), "{after}");
+    assert!(after["destination"]["trafficFilter"].get("portFilter").is_none(), "{after}");
+    assert!(after["ipProtocolScope"].get("protocolFilter").is_none(), "{after}");
+    assert!(after.get("description").is_none() && after.get("connectionStateFilter").is_none(), "{after}");
+    h.standin.with(|s| {
+        let lab = s.networks.iter().find(|n| n["name"] == "lab").unwrap();
+        assert!(lab["ipv4Configuration"].get("dhcpConfiguration").is_none(), "{lab}");
+        let svc = s.policies.iter().find(|p| p["name"] == "iot-to-gateway-services").unwrap();
+        assert!(svc["destination"].get("trafficFilter").is_none(), "{svc}");
+    });
+
+    // And a resource set to absent goes away.
+    h.set_config(|t| {
+        t.replace("metadata: {name: narrow}\nspec: {", "metadata: {name: narrow}\nspec: {ensure: absent, ")
+    });
+    let p = h.run(&["plan"]);
+    assert_eq!(p.code(), 2, "{}", p.all());
+    assert!(p.out().contains("FirewallPolicy/narrow"), "{}", p.out());
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    assert!(policy(&h, "narrow").is_none());
+    assert_eq!(h.run(&["plan"]).code(), 0);
+}
+
+#[test]
+fn a_failed_detail_read_stops_the_plan_instead_of_planning_from_the_overview() {
+    let h = Harness::new("partial-read");
+    h.standin.with(|s| s.fail_read = Some("/wifi/broadcasts/00000000-0000-4000-8000-000000000300".into()));
+    for cmd in [vec!["plan"], vec!["apply", "--yes"]] {
+        let r = h.run(&cmd);
+        assert_eq!(r.code(), 1, "{}", r.all());
+        assert!(r.err().contains("cannot read WiFi"), "{}", r.err());
+    }
+    assert!(h.standin.writes().is_empty(), "nothing may be written from partial data");
+}
+
+#[test]
+fn an_api_url_that_could_send_the_key_elsewhere_is_rejected() {
+    let h = Harness::new("api-url");
+    let good = h.standin.url();
+    for bad in [
+        "https://127.0.0.1@other.example/x",
+        "https://127.0.0.1.example.net/x",
+        "http://localhost:80@other.example/",
+        "https://127.0.0.1/a\\\"b",
+        "https://127.0.0.1/a\\nurl = \\\"https://other.example\\\"",
+    ] {
+        h.set_config(|t| t.replace(&format!("apiUrl: {good}"), &format!("apiUrl: \"{bad}\"")));
+        let r = h.run(&["validate"]);
+        assert_eq!(r.code(), 4, "{bad}: {}", r.all());
+        assert!(r.all().contains("must be http(s)://127.0.0.1 or localhost"), "{bad}: {}", r.all());
+        h.set_config(|t| t.replace(&format!("apiUrl: \"{bad}\""), &format!("apiUrl: {good}")));
+    }
+    assert_eq!(h.run(&["validate"]).code(), 0);
+}
+
+#[test]
+fn rolling_back_an_incompletely_reverted_run_does_not_recreate_what_is_back() {
+    let h = Harness::new("rollback-twice");
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    let baseline = pre_apply_snapshot(&h);
+    h.set_config(|t| {
+        t.replacen("start: 192.168.40.6", "start: 192.168.40.50", 1).replace(
+            "metadata: {name: lab-to-internet}\nspec:",
+            "metadata: {name: lab-to-internet}\nspec:\n  ensure: absent",
+        )
+    });
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    let run = h.runs().last().unwrap().clone();
+    // The policy delete is undone first (newest first); the network restore then fails.
+    h.standin.with(|s| s.fail_write = Some(s.writes + 2));
+    let first = h.run(&["rollback", &run, "--yes"]);
+    assert_eq!(first.code(), 1, "{}", first.all());
+    assert_eq!(h.status(&run)["state"], "revert-incomplete");
+    h.standin.with(|s| s.fail_write = None);
+    let second = h.run(&["rollback", &run, "--yes"]);
+    assert_eq!(second.code(), 0, "{}", second.all());
+    let n = h.standin.with(|s| s.policies.iter().filter(|p| p["name"] == "lab-to-internet").count());
+    assert_eq!(n, 1, "the policy must not be created twice");
+    assert_eq!(h.standin.snapshot(), baseline);
+}
+
+#[test]
+fn an_expired_window_names_the_changes_it_overwrites() {
+    let h = Harness::new("expiry-drift");
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    h.set_config(|t| t.replacen("start: 192.168.40.6", "start: 192.168.40.50", 1));
+    let mut launcher = spawn_detached_apply(&h, "3");
+    let run = h.wait_state("awaiting-confirm", 15);
+    h.standin.with(|s| {
+        let n = s.networks.iter_mut().find(|n| n["name"] == "lab").unwrap();
+        n["isolationEnabled"] = json!(true);
+    });
+    h.wait_state("reverted", 20);
+    launcher.wait().unwrap();
+    let msg = h.status(&run)["message"].as_str().unwrap().to_string();
+    assert!(msg.contains("overwrote changes made meanwhile") && msg.contains("Network/lab"), "{msg}");
+    let log = std::fs::read_to_string(h.data.join("runs").join(&run).join("log")).unwrap();
+    assert!(log.contains("overwritten by the revert: Network/lab"), "{log}");
+}
+
+#[test]
+fn rolling_back_a_password_change_makes_the_next_plan_show_it_again() {
+    let h = Harness::new("pw-rollback");
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    write_secret(&h.data.join("secrets/iot"), "a-brand-new-password-value");
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    assert_eq!(h.run(&["plan"]).code(), 0);
+    let r = h.run(&["rollback", "--yes"]);
+    assert_eq!(r.code(), 0, "{}", r.all());
+    let p = h.run(&["plan"]);
+    assert_eq!(p.code(), 2, "the console holds the old password again: {}", p.all());
+    assert!(p.out().contains("securityConfiguration.passphrase: changed (value not shown)"), "{}", p.out());
+}
+
+#[test]
+fn passwords_sit_only_in_root_only_input_state_and_restore_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let mut st = standin::seed("11.0.99");
+    st.echo_passphrase = true;
+    let h = Harness::with("pw-files", st);
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    write_secret(&h.data.join("secrets/iot"), "a-brand-new-password-value");
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    let mut holders = vec![];
+    for (path, text) in read_all_files(&h.data) {
+        if ["password-for-iot-network", "a-brand-new-password-value"].iter().any(|pw| text.contains(pw)) {
+            let rel = path.strip_prefix(&h.data).unwrap().to_string_lossy().to_string();
+            let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+            assert_eq!(mode & 0o077, 0, "{rel} holds a password but is mode {mode:o}");
+            holders.push(rel);
+        }
+    }
+    let allowed = |rel: &str| {
+        rel == "secrets/iot"
+            || rel == "state/applied-secrets/iot"
+            || (rel.starts_with("runs/") && (rel.ends_with("/journal.json") || rel.ends_with("/before.json")))
+    };
+    assert!(holders.iter().all(|r| allowed(r)), "passwords found in unexpected files: {holders:?}");
+    assert!(
+        holders.iter().any(|r| r.ends_with("/journal.json")),
+        "the update run keeps the password to restore: {holders:?}"
+    );
 }
