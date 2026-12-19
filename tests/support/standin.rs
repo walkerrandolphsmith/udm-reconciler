@@ -24,6 +24,10 @@ pub struct State {
     pub log: Vec<(String, String)>,
     /// Fail the nth write (1-based), counting POST, PUT and DELETE.
     pub fail_write: Option<usize>,
+    /// Fail every write from the nth on (1-based).
+    pub fail_from: Option<usize>,
+    /// Carry out the nth write, then answer 500 as if the answer had been lost.
+    pub lose_answer: Option<usize>,
     /// Answer 500 to any read whose path contains this text.
     pub fail_read: Option<String>,
     pub writes: usize,
@@ -86,6 +90,8 @@ pub fn seed(version: &str) -> State {
         next: 1000,
         log: vec![],
         fail_write: None,
+        fail_from: None,
+        lose_answer: None,
         fail_read: None,
         writes: 0,
         echo_passphrase: false,
@@ -206,18 +212,23 @@ fn route(s: &mut State, method: &str, target: &str, body: &Value) -> (u16, Value
     }
     if method != "GET" {
         s.writes += 1;
-        if s.fail_write == Some(s.writes) {
+        if s.fail_write == Some(s.writes) || s.fail_from.is_some_and(|n| s.writes >= n) {
             return (500, json!({"message": "injected failure"}));
         }
     }
-    match (method, seg.as_slice()) {
+    let lose = method != "GET" && s.lose_answer == Some(s.writes);
+    let answer = match (method, seg.as_slice()) {
         ("GET", ["v1", "info"]) => (200, json!({"applicationVersion": s.version})),
         ("GET", ["v1", "sites"]) => {
             (200, page(vec![json!({"id": "site-1", "internalReference": "default", "name": "Default"})]))
         }
         (_, ["v1", "sites", _, rest @ ..]) => site_route(s, method, rest, query, body),
         _ => (404, json!({"message": "not found"})),
+    };
+    if lose {
+        return (500, json!({"message": "answer lost"}));
     }
+    answer
 }
 
 fn site_route(s: &mut State, method: &str, rest: &[&str], query: &str, body: &Value) -> (u16, Value) {

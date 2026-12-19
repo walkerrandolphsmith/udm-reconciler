@@ -18,6 +18,9 @@ pub struct Entry {
     pub restore: Option<Value>,
     /// Ordering steps: the zone pair ids the restore body belongs to.
     pub pair: Option<(String, String)>,
+    /// A create's object name, so a create whose answer was lost can be found and deleted by name.
+    #[serde(default)]
+    pub object: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -50,6 +53,11 @@ pub struct Runner<'a> {
     pub befores: Befores,
     /// Passphrases to restore for WiFi objects the console does not echo back, by resource name.
     pub known_passwords: BTreeMap<String, String>,
+    /// Old id -> id of the object a revert recreated, so later restores and the read-back use the new ids.
+    pub remap: BTreeMap<String, String>,
+    /// How often a restore is tried again when the console is unreachable or answers 5xx, and the wait between.
+    pub retries: u32,
+    pub retry_wait: std::time::Duration,
 }
 
 impl<'a> Runner<'a> {
@@ -66,7 +74,15 @@ impl<'a> Runner<'a> {
         let before = self.befores.get(&before_key(st.kind, &st.name))?;
         let mut body = writable(before);
         if st.kind == Kind::Wifi && body["securityConfiguration"]["passphrase"].is_null() {
-            if let Some(pw) = self.known_passwords.get(&st.name) {
+            // The published schema requires a passphrase on every restore. Without the old one, the
+            // password this run applies keeps the restore accepted, so the network move is still undone.
+            let applied = st.op == Op::Update;
+            let fallback = || {
+                let mut un = vec![];
+                let b = resolve(st.body.as_ref()?, &self.ids, &mut un);
+                b["securityConfiguration"]["passphrase"].as_str().map(String::from)
+            };
+            if let Some(pw) = self.known_passwords.get(&st.name).cloned().or_else(|| applied.then(fallback).flatten()) {
                 body["securityConfiguration"]["passphrase"] = json!(pw);
             }
         }
@@ -81,13 +97,15 @@ impl<'a> Runner<'a> {
         mut after_each: impl FnMut(&Journal),
     ) -> Result<(), String> {
         for st in &plan.steps {
-            self.step(st, journal).map_err(|e| format!("{}/{}: {e}", st.kind.label(), st.name))?;
-            after_each(journal);
+            self.step(st, journal, &mut after_each).map_err(|e| format!("{}/{}: {e}", st.kind.label(), st.name))?;
         }
         Ok(())
     }
 
-    fn step(&mut self, st: &Step, journal: &mut Journal) -> Res<()> {
+    /// Each write is journaled (and the journal saved) before it is sent: an answer lost on the way
+    /// back, or a worker killed mid-request, still leaves the revert something to undo. Every
+    /// restore is safe to run for a write the console never received.
+    fn step(&mut self, st: &Step, journal: &mut Journal, saved: &mut dyn FnMut(&Journal)) -> Res<()> {
         let path = st.kind.path();
         match (st.kind, st.op) {
             (Kind::Ordering, _) => {
@@ -112,7 +130,6 @@ impl<'a> Runner<'a> {
                 after.retain(|i| !wanted.contains(i));
                 let body =
                     json!({"orderedFirewallPolicyIds": {"beforeSystemDefined": before, "afterSystemDefined": after}});
-                self.api.call("PUT", &url, Some(&body))?;
                 journal.entries.push(Entry {
                     kind: st.kind,
                     name: st.name.clone(),
@@ -120,10 +137,23 @@ impl<'a> Runner<'a> {
                     id: None,
                     restore: Some(cur),
                     pair: Some((from.to_string(), to.to_string())),
+                    object: None,
                 });
+                saved(journal);
+                self.api.call("PUT", &url, Some(&body))?;
             }
             (_, Op::Create) => {
                 let body = self.body(st)?;
+                journal.entries.push(Entry {
+                    kind: st.kind,
+                    name: st.name.clone(),
+                    op: Op::Create,
+                    id: None,
+                    restore: None,
+                    pair: None,
+                    object: body["name"].as_str().map(String::from),
+                });
+                saved(journal);
                 let created = self.api.post(path, &body)?;
                 let id = created["id"].as_str().ok_or("create returned no id")?.to_string();
                 let key = match st.kind {
@@ -135,40 +165,41 @@ impl<'a> Runner<'a> {
                 if !key.is_empty() {
                     self.ids.insert(key, id.clone());
                 }
-                journal.entries.push(Entry {
-                    kind: st.kind,
-                    name: st.name.clone(),
-                    op: Op::Create,
-                    id: Some(id),
-                    restore: None,
-                    pair: None,
-                });
+                if let Some(e) = journal.entries.last_mut() {
+                    e.id = Some(id);
+                }
+                saved(journal);
             }
             (_, Op::Update) => {
                 let id = st.id.clone().ok_or("update without id")?;
                 let restore = self.restore_body(st);
-                self.api.put(&format!("{path}/{id}"), &self.body(st)?)?;
+                let body = self.body(st)?;
                 journal.entries.push(Entry {
                     kind: st.kind,
                     name: st.name.clone(),
                     op: Op::Update,
-                    id: Some(id),
+                    id: Some(id.clone()),
                     restore,
                     pair: None,
+                    object: None,
                 });
+                saved(journal);
+                self.api.put(&format!("{path}/{id}"), &body)?;
             }
             (_, Op::Delete) => {
                 let id = st.id.clone().ok_or("delete without id")?;
                 let restore = self.restore_body(st);
-                self.api.delete(&format!("{path}/{id}"))?;
                 journal.entries.push(Entry {
                     kind: st.kind,
                     name: st.name.clone(),
                     op: Op::Delete,
-                    id: Some(id),
+                    id: Some(id.clone()),
                     restore,
                     pair: None,
+                    object: None,
                 });
+                saved(journal);
+                self.api.delete(&format!("{path}/{id}"))?;
             }
         }
         Ok(())
@@ -177,78 +208,19 @@ impl<'a> Runner<'a> {
     /// Undoes the journal newest first. Returns one line per problem; empty means every write was undone.
     pub fn revert(&mut self, journal: &Journal, log: &mut dyn FnMut(&str)) -> Vec<String> {
         let mut problems = vec![];
-        let mut remap: BTreeMap<String, String> = BTreeMap::new();
         for e in journal.entries.iter().rev() {
             let label = format!("{}/{}", e.kind.label(), e.name);
-            let path = e.kind.path();
-            let result: Res<()> = match (e.kind, e.op) {
-                (Kind::Ordering, _) => match (&e.restore, &e.pair) {
-                    (Some(cur), Some((f, t))) => {
-                        let exists: Vec<String> = self
-                            .api
-                            .list("/firewall/policies")
-                            .unwrap_or_default()
-                            .iter()
-                            .filter_map(|p| p["id"].as_str().map(String::from))
-                            .collect();
-                        let keep = |k: &str| -> Vec<String> {
-                            id_list(cur, k)
-                                .into_iter()
-                                .map(|i| remap.get(&i).cloned().unwrap_or(i))
-                                .filter(|i| exists.contains(i))
-                                .collect()
-                        };
-                        let body = json!({"orderedFirewallPolicyIds": {"beforeSystemDefined": keep("beforeSystemDefined"), "afterSystemDefined": keep("afterSystemDefined")}});
-                        let (f, t) = (remap.get(f).unwrap_or(f), remap.get(t).unwrap_or(t));
-                        self.api.call("PUT", &ordering_path(&self.api.site, f, t), Some(&body)).map(|_| ())
+            let mut attempt = 0;
+            let result = loop {
+                let r = self.revert_entry(e);
+                attempt += 1;
+                match r {
+                    Err(err) if attempt <= self.retries && is_transient(&err) => {
+                        log(&format!("could not revert {label} yet ({err}); trying again"));
+                        std::thread::sleep(self.retry_wait);
                     }
-                    _ => Ok(()),
-                },
-                (_, Op::Create) => {
-                    let id = e.id.clone().unwrap_or_default();
-                    self.api.delete(&format!("{path}/{id}")).map(|_| ()).or_else(|err| {
-                        if err.contains("returned 404") {
-                            Ok(())
-                        } else {
-                            Err(err)
-                        }
-                    })
+                    other => break other,
                 }
-                (_, Op::Update) => match &e.restore {
-                    Some(b) => self
-                        .api
-                        .put(&format!("{path}/{}", e.id.clone().unwrap_or_default()), &remap_ids(b, &remap))
-                        .map(|_| ()),
-                    None => Err("no before-image was kept".into()),
-                },
-                (_, Op::Delete) => match &e.restore {
-                    Some(b) => {
-                        // An earlier, interrupted revert may already have recreated it; a second POST would duplicate it.
-                        let name = b["name"].as_str().unwrap_or_default();
-                        let present = self.api.list(path).map(|l| {
-                            l.iter()
-                                .find(|o| {
-                                    o["name"].as_str() == Some(name) && o["metadata"]["origin"] != "SYSTEM_DEFINED"
-                                })
-                                .cloned()
-                        });
-                        match present {
-                            Err(err) => Err(err),
-                            Ok(Some(found)) => {
-                                if let (Some(old), Some(new)) = (&e.id, found["id"].as_str()) {
-                                    remap.insert(old.clone(), new.to_string());
-                                }
-                                Ok(())
-                            }
-                            Ok(None) => self.api.post(path, &remap_ids(b, &remap)).map(|created| {
-                                if let (Some(old), Some(new)) = (&e.id, created["id"].as_str()) {
-                                    remap.insert(old.clone(), new.to_string());
-                                }
-                            }),
-                        }
-                    }
-                    None => Err("no before-image was kept".into()),
-                },
             };
             match result {
                 Ok(()) => log(&format!("reverted {label}")),
@@ -259,6 +231,86 @@ impl<'a> Runner<'a> {
             }
         }
         problems
+    }
+
+    fn revert_entry(&mut self, e: &Entry) -> Res<()> {
+        let path = e.kind.path();
+        match (e.kind, e.op) {
+            (Kind::Ordering, _) => match (&e.restore, &e.pair) {
+                (Some(cur), Some((f, t))) => {
+                    let exists: Vec<String> = self
+                        .api
+                        .list("/firewall/policies")?
+                        .iter()
+                        .filter_map(|p| p["id"].as_str().map(String::from))
+                        .collect();
+                    let keep = |k: &str| -> Vec<String> {
+                        id_list(cur, k)
+                            .into_iter()
+                            .map(|i| self.remap.get(&i).cloned().unwrap_or(i))
+                            .filter(|i| exists.contains(i))
+                            .collect()
+                    };
+                    let body = json!({"orderedFirewallPolicyIds": {"beforeSystemDefined": keep("beforeSystemDefined"), "afterSystemDefined": keep("afterSystemDefined")}});
+                    let (f, t) = (self.remap.get(f).unwrap_or(f), self.remap.get(t).unwrap_or(t));
+                    self.api.call("PUT", &ordering_path(&self.api.site, f, t), Some(&body)).map(|_| ())
+                }
+                _ => Ok(()),
+            },
+            (_, Op::Create) => {
+                let id = match (&e.id, &e.object) {
+                    (Some(id), _) => id.clone(),
+                    // The answer to the create never arrived; it may still have landed.
+                    (None, Some(name)) => match self.find_by_name(path, name)? {
+                        Some(found) => found["id"].as_str().unwrap_or_default().to_string(),
+                        None => return Ok(()),
+                    },
+                    (None, None) => return Ok(()),
+                };
+                match self.api.delete(&format!("{path}/{id}")) {
+                    Err(err) if err.contains("returned 404") => Ok(()),
+                    other => other.map(|_| ()),
+                }
+            }
+            (_, Op::Update) => match &e.restore {
+                Some(b) => self
+                    .api
+                    .put(&format!("{path}/{}", e.id.clone().unwrap_or_default()), &remap_ids(b, &self.remap))
+                    .map(|_| ()),
+                None => Err("no before-image was kept".into()),
+            },
+            (_, Op::Delete) => match &e.restore {
+                Some(b) => {
+                    // An earlier, interrupted revert may already have recreated it; a second POST would duplicate it.
+                    let found = self.find_by_name(path, b["name"].as_str().unwrap_or_default())?;
+                    let new_id = match found {
+                        Some(found) => found["id"].as_str().map(String::from),
+                        None => {
+                            let mut body = remap_ids(b, &self.remap);
+                            if e.kind == Kind::Zone {
+                                // Each network's own restore puts it back in the zone; naming networks that
+                                // are not recreated yet would make the console refuse the zone.
+                                body["networkIds"] = json!([]);
+                            }
+                            self.api.post(path, &body)?["id"].as_str().map(String::from)
+                        }
+                    };
+                    if let (Some(old), Some(new)) = (&e.id, new_id) {
+                        self.remap.insert(old.clone(), new);
+                    }
+                    Ok(())
+                }
+                None => Err("no before-image was kept".into()),
+            },
+        }
+    }
+
+    fn find_by_name(&self, path: &str, name: &str) -> Res<Option<Value>> {
+        Ok(self
+            .api
+            .list(path)?
+            .into_iter()
+            .find(|o| o["name"].as_str() == Some(name) && o["metadata"]["origin"] != "SYSTEM_DEFINED"))
     }
 
     /// Reads every touched object back and compares it with its before-image.
@@ -272,13 +324,18 @@ impl<'a> Runner<'a> {
             let id = e.id.clone().unwrap_or_default();
             match e.op {
                 Op::Create => {
-                    if self.api.get_status(&format!("{}/{id}", e.kind.path())).ok() != Some(404) {
+                    let gone = match (&e.id, &e.object) {
+                        (Some(_), _) => self.api.get_status(&format!("{}/{id}", e.kind.path())).ok() == Some(404),
+                        (None, Some(name)) => matches!(self.find_by_name(e.kind.path(), name), Ok(None)),
+                        (None, None) => true,
+                    };
+                    if !gone {
                         out.push(format!("{label} still exists"));
                     }
                 }
                 Op::Update => {
                     if let Some(want) = &e.restore {
-                        let mut want = want.clone();
+                        let mut want = remap_ids(want, &self.remap);
                         if let Some(sec) = want.get_mut("securityConfiguration").and_then(|s| s.as_object_mut()) {
                             sec.remove("passphrase");
                         }
@@ -299,6 +356,11 @@ impl<'a> Runner<'a> {
         }
         out
     }
+}
+
+/// Worth trying again: the console was unreachable or its Network app answered with a server error.
+fn is_transient(err: &str) -> bool {
+    err.contains("curl failed") || err.contains(" returned 5")
 }
 
 fn remap_ids(v: &Value, m: &BTreeMap<String, String>) -> Value {

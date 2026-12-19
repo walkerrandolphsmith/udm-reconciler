@@ -9,6 +9,7 @@ use crate::store::{Dirs, DEFAULT_DIR, FINAL_STATES};
 use crate::util::{now_unix, read_secret, write_private};
 use serde_json::{json, Value};
 use std::io::{BufRead, IsTerminal, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -56,6 +57,7 @@ pub struct Opts {
     pub force: bool,
     pub confirm_within: Option<u64>,
     pub poll_ms: Option<u64>,
+    pub retry_ms: Option<u64>,
     pub run: Option<String>,
 }
 
@@ -100,6 +102,7 @@ pub fn parse_args(args: &[String]) -> Result<Opts, String> {
                 o.confirm_within = Some(parse_duration(&v).ok_or(format!("bad duration {v:?}"))?);
             }
             "--poll-ms" => o.poll_ms = val("--poll-ms")?.parse().ok(),
+            "--retry-ms" => o.retry_ms = val("--retry-ms")?.parse().ok(),
             "--run" => o.run = Some(val("--run")?),
             other if other.starts_with('-') => return Err(format!("unknown option {other}")),
             other => {
@@ -298,7 +301,9 @@ fn cmd_apply(o: &Opts) -> Result<i32, Fail> {
         return fail(EXIT_ERROR, "the console changed while you were deciding; run apply again");
     }
     let id = runtime(d.new_run().map_err(|e| e.to_string()))?;
-    runtime(d.take_lock(&id))?;
+    if let Some(held) = d.lock_holder() {
+        return fail(EXIT_ERROR, format!("run {held} is still in progress; confirm it or wait for its revert first"));
+    }
     let window = o.confirm_within.unwrap_or(300);
     let io = |r: std::io::Result<()>| runtime(r.map_err(|e| e.to_string()));
     io(d.write_json(&id, "plan.json", &again))?;
@@ -310,6 +315,7 @@ fn cmd_apply(o: &Opts) -> Result<i32, Fail> {
     let out = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
+        .mode(0o600)
         .open(d.run(&id).join("worker.out"))
         .map_err(|e| Fail { code: EXIT_ERROR, msg: e.to_string() })?;
     let cfg_path = std::fs::canonicalize(o.file.clone().unwrap_or("udm.yaml".into()))
@@ -320,8 +326,10 @@ fn cmd_apply(o: &Opts) -> Result<i32, Fail> {
         .arg("--data-dir")
         .arg(&d.root)
         .args(["--confirm-within", &window.to_string()]);
-    if let Some(p) = o.poll_ms {
-        cmd.args(["--poll-ms", &p.to_string()]);
+    for (flag, v) in [("--poll-ms", o.poll_ms), ("--retry-ms", o.retry_ms)] {
+        if let Some(v) = v {
+            cmd.args([flag, &v.to_string()]);
+        }
     }
     cmd.stdin(Stdio::null()).stdout(out.try_clone().unwrap()).stderr(out);
     // SAFETY: setsid and signal are async-signal-safe and run between fork and exec. A new session
@@ -333,7 +341,8 @@ fn cmd_apply(o: &Opts) -> Result<i32, Fail> {
             Ok(())
         });
     }
-    cmd.spawn().map_err(|e| Fail { code: EXIT_ERROR, msg: format!("cannot start the apply worker: {e}") })?;
+    let mut child =
+        cmd.spawn().map_err(|e| Fail { code: EXIT_ERROR, msg: format!("cannot start the apply worker: {e}") })?;
     if !o.json {
         println!("run {id}: applying in the background; it survives this SSH session closing.");
     }
@@ -341,33 +350,60 @@ fn cmd_apply(o: &Opts) -> Result<i32, Fail> {
     let mut last = String::new();
     loop {
         std::thread::sleep(Duration::from_millis(150));
-        let Some(st) = d.status(&id) else { continue };
-        if st.state != last {
-            last = st.state.clone();
-            if !o.json {
-                println!("{}: {}", st.state, st.message);
-                if st.state == "awaiting-confirm" {
-                    println!("Run `udm-reconciler confirm` from any session within {window} seconds to keep these changes; otherwise they are reverted.");
+        // Waiting on the child also reaps it, so a dead worker is never mistaken for a running one.
+        let exited = child.try_wait().ok().flatten();
+        let status = d.status(&id);
+        if let Some(st) = &status {
+            if st.state != last {
+                last = st.state.clone();
+                if !o.json {
+                    println!("{}: {}", st.state, st.message);
+                    if st.state == "awaiting-confirm" {
+                        println!("Run `udm-reconciler confirm` from any session within {window} seconds to keep these changes; otherwise they are reverted.");
+                    }
                 }
             }
-        }
-        if FINAL_STATES.contains(&st.state.as_str()) {
-            if o.json {
-                println!("{}", json!({"run": id, "state": st.state, "message": st.message}));
-            }
-            return Ok(if st.state == "confirmed" { EXIT_OK } else { EXIT_ERROR });
-        }
-        if let Some(pid) = st.worker_pid {
-            if !crate::store::pid_alive(pid) && !FINAL_STATES.contains(&st.state.as_str()) {
-                return fail(
-                    EXIT_ERROR,
-                    format!(
-                        "the worker for run {id} stopped unexpectedly in state {}; run `udm-reconciler rollback {id}`",
-                        st.state
-                    ),
-                );
+            if FINAL_STATES.contains(&st.state.as_str()) {
+                if o.json {
+                    println!("{}", json!({"run": id, "state": st.state, "message": st.message}));
+                }
+                return Ok(if st.state == "confirmed" { EXIT_OK } else { EXIT_ERROR });
             }
         }
+        if let Some(code) = exited {
+            let state = status.map(|s| s.state).unwrap_or_default();
+            let out = std::fs::read_to_string(d.run(&id).join("worker.out")).unwrap_or_default();
+            let out = out.trim();
+            if state == "planned" {
+                d.set_status(&id, "aborted", "the worker exited before it started", None);
+                return fail(EXIT_ERROR, format!("the worker for run {id} exited before it started ({code}): {out}"));
+            }
+            return fail(
+                EXIT_ERROR,
+                format!(
+                    "the worker for run {id} stopped unexpectedly in state {state}; run `udm-reconciler rollback {id}`"
+                ),
+            );
+        }
+    }
+}
+
+fn new_runner<'a>(
+    api: &'a Api<'a>,
+    ids: crate::diff::Ids,
+    befores: Befores,
+    known_passwords: std::collections::BTreeMap<String, String>,
+    o: &Opts,
+) -> Runner<'a> {
+    // About three minutes of retries, enough to ride out the Network app restarting.
+    Runner {
+        api,
+        ids,
+        befores,
+        known_passwords,
+        remap: Default::default(),
+        retries: 12,
+        retry_wait: Duration::from_millis(o.retry_ms.unwrap_or(15_000)),
     }
 }
 
@@ -378,9 +414,16 @@ fn cmd_worker(o: &Opts) -> Result<i32, Fail> {
     let t = transport(&cfg, &d)?;
     let poll = Duration::from_millis(o.poll_ms.unwrap_or(1000));
     let window = o.confirm_within.unwrap_or(300);
+    // Held until this process ends, however it ends.
+    let _lock = match d.try_lock(&id) {
+        Ok(l) => l,
+        Err(e) => {
+            d.set_status(&id, "aborted", &e, None);
+            return Ok(EXIT_ERROR);
+        }
+    };
     let abort = |msg: &str| -> Result<i32, Fail> {
         d.set_status(&id, "aborted", msg, None);
-        d.release_lock(&id);
         Ok(EXIT_ERROR)
     };
     d.set_status(&id, "applying", "starting", None);
@@ -410,7 +453,7 @@ fn cmd_worker(o: &Opts) -> Result<i32, Fail> {
             known.insert(w.name.clone(), pw);
         }
     }
-    let mut runner = Runner { api: &api, ids, befores, known_passwords: known };
+    let mut runner = new_runner(&api, ids, befores, known, o);
     let mut journal = Journal::default();
     d.set_status(&id, "applying", &format!("{} step(s)", approved.steps.len()), None);
     let result = runner.execute(&approved, &mut journal, |j| {
@@ -436,7 +479,6 @@ fn cmd_worker(o: &Opts) -> Result<i32, Fail> {
                 }
             }
             d.set_status(&id, "confirmed", "changes kept", None);
-            d.release_lock(&id);
             return Ok(EXIT_OK);
         }
         if now_unix() >= deadline {
@@ -535,7 +577,6 @@ fn revert_and_finish(
     } else {
         d.set_status(id, "revert-incomplete", &format!("{why}; {}", problems.join("; ")), None);
     }
-    d.release_lock(id);
     Ok(EXIT_ERROR)
 }
 
@@ -605,16 +646,14 @@ fn cmd_rollback(o: &Opts) -> Result<i32, Fail> {
         eprintln!("not rolled back: pass --yes or answer yes at a terminal.");
         return Ok(EXIT_USAGE);
     }
-    runtime(d.take_lock(&format!("rollback-{id}")))?;
-    let befores = Befores::new();
-    let mut runner = Runner { api: &api, ids: live_ids(&live), befores, known_passwords: Default::default() };
+    let _lock = runtime(d.try_lock(&format!("rollback-{id}")))?;
+    let mut runner = new_runner(&api, live_ids(&live), Befores::new(), Default::default(), o);
     d.log(&id, "rollback requested");
     let mut problems = runner.revert(&journal, &mut |l| {
         println!("{l}");
         d.log(&id, l)
     });
     problems.extend(runner.verify_reverted(&journal));
-    d.release_lock(&format!("rollback-{id}"));
     if problems.is_empty() {
         reset_applied_passwords(&d, &journal);
         d.set_status(&id, "rolled-back", "restored from before-images", None);

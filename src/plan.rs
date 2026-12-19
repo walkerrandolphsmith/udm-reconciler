@@ -142,8 +142,12 @@ fn update_body(live: &Value, create_defaults: &Value, want: &Value) -> Value {
     body
 }
 
+/// Lays `over` onto `base` field by field. Two objects whose `type` or `mode` differ are different
+/// variants of the API's schema, and a field of the old variant would be refused or ignored in the
+/// new one, so the wanted object replaces the old one whole.
 pub fn merge(base: &mut Value, over: &Value) {
     match (base, over) {
+        (b, o) if variant_changes(b, o) => *b = o.clone(),
         (Value::Object(b), Value::Object(o)) => {
             for (k, v) in o {
                 match b.get_mut(k) {
@@ -156,6 +160,10 @@ pub fn merge(base: &mut Value, over: &Value) {
         }
         (b, o) => *b = o.clone(),
     }
+}
+
+fn variant_changes(base: &Value, over: &Value) -> bool {
+    ["type", "mode"].iter().any(|k| matches!((base.get(k), over.get(k)), (Some(a), Some(b)) if a.is_string() && a != b))
 }
 
 /// Optional fields the program writes. When the file stops declaring one, the console's value goes
@@ -173,6 +181,9 @@ fn owned_paths(kind: Kind) -> &'static [&'static str] {
             "source.trafficFilter.networkFilter",
             "destination.trafficFilter.portFilter",
             "destination.trafficFilter.networkFilter",
+            "source.trafficFilter.macAddressFilter",
+            "schedule",
+            "ipsecFilter",
         ],
         _ => &[],
     }
@@ -324,6 +335,16 @@ pub fn build(cfg: &Config, live: &Live, api: &Api, env: &Env) -> Res<Result<Plan
                         changes: vec![format!("ssid {:?} on network {}", w.spec.ssid, w.spec.network)],
                         order: None,
                     }),
+                    Some(e)
+                        if e["securityConfiguration"]["presharedKeys"].as_array().is_some_and(|k| !k.is_empty()) =>
+                    {
+                        // Updating it would carry those passwords into plan output and run files.
+                        plan.refusals.push(Refusal {
+                            guard: "wifi-several-passwords".into(),
+                            subject: format!("WifiBroadcast/{}", w.name),
+                            message: "this WiFi name has several passwords; manage it in the UniFi app".into(),
+                        });
+                    }
                     Some(e) => {
                         let mut changes = diff_against(&without_secret(&want), e, &ids);
                         let pw_changed = match e["securityConfiguration"]["passphrase"].as_str() {

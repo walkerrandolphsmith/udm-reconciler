@@ -8,7 +8,9 @@ back unless you confirm within five minutes.
 - Changes things only through UniFi Network's documented local API (v1, with an API key), so every change is
   stored by the Network app, shown in its UI and kept across reboots and firmware updates.
 - Built for the zone-based firewall of Network 10.1 and newer.
-- Supports any UniFi OS console running Network 10.1 or newer; **tested on a UDM Pro only**.
+- Supports any UniFi OS console running Network 10.1 or newer. `validate` and `plan` have been run on a UDM Pro;
+  `apply`, `confirm` and the automatic revert have been tested only against an in-process stand-in of the API,
+  so treat your first apply as a test of your own recovery path.
 - Runs when you run it. There is no background loop.
 
 > **Read this first.** A wrong network or firewall change can cut you off from your own console. The guards,
@@ -93,7 +95,7 @@ examples is generic; use your own.
 | `FirewallZone` | A custom zone. System zones (internal, external, gateway, vpn, hotspot, dmz) can gain or lose networks, never be declared |
 | `FirewallPolicy` | `from` and `to` zones (optionally narrowed to networks, destination ports), protocol, `allow`, `block` or `reject`, connection states |
 
-Every kind accepts `ensure: present` (default) or `ensure: absent`.
+Every kind except `Console` accepts `ensure: present` (default) or `ensure: absent`.
 
 **Secrets never go in the YAML.** A key named `password`, `passphrase`, `psk`, `apiKey` or `token` makes
 `validate` fail. Put each WiFi password in `/data/udm-reconciler/secrets/<name>` (the resource name, or the
@@ -167,7 +169,7 @@ bin/udm-reconciler rollback [run] [--yes] [--force]
 console has changed since the run, unless you pass `--force`.
 
 Each run leaves `runs/<time>/`: `plan.json`, `before.json`, `after.json`, `journal.json`, `status.json` and
-`log`, all mode 600.
+`log` and `worker.out`, all mode 600.
 
 ## Guards
 
@@ -177,13 +179,15 @@ no write sent. They refuse:
 - any change to the **default network**, or to a network the console manages other than as a gateway (WAN
   settings are never written at all);
 - changes to a system zone other than gaining or losing networks, and deleting a zone that still has networks;
-- a rule that blocks TCP 22 or 443 to the console (the `gateway` zone) from a network you administer from:
-  every network in `adminNetworks`, plus the network holding your own SSH address (read from
-  `SSH_CONNECTION`);
+- a rule that blocks TCP 22 or 443 to the console (the `gateway` zone) from a network you administer from, or
+  that drops the console's replies to it: every network in `adminNetworks`, plus the network holding your own
+  SSH address (read from `SSH_CONNECTION`). A rule limited to `INVALID` or `RELATED` packets is not refused.
+  A name in `adminNetworks` that matches no network is refused, since it would protect nothing;
 - changing or deleting those administration networks;
 - deleting a network that still has connected clients;
 - moving, disabling or deleting a WiFi name while your own wireless device connects through it;
-- a VLAN id or subnet that overlaps another network, declared or not.
+- a VLAN id or subnet that overlaps another network, declared or not;
+- changing a WiFi name that has several passwords, which would put them in the plan output.
 
 The API gives each client's address but not its network, so client and subnet checks match addresses
 against subnets.
@@ -192,7 +196,8 @@ against subnets.
 
 If something goes wrong, from the least to the most drastic:
 
-1. **A pending revert.** If you lose access during the five minutes, do nothing: the worker reverts by itself.
+1. **A pending revert.** If you lose access during the five minutes, do nothing: the worker reverts by itself,
+   and tries each restore again for about three minutes if the Network app is briefly unreachable.
 2. **Reach the console another way.** The UniFi mobile app works through the cloud with no local network
    path. The console's front screen (UDM Pro) shows its address and status. Both let you reach the Network
    app even when the new rules block your computer.
@@ -222,7 +227,7 @@ options: -f FILE  --data-dir DIR  -o human|json  --yes  --confirm-within 5m  --f
 Exit codes: `0` nothing pending, `1` error, `2` changes pending, `3` refused by a guard, `4` invalid config,
 `64` usage. The data directory defaults to `/data/udm-reconciler` (or `UDM_RECONCILER_DIR`).
 
-Files: `bin/`, `state/` (lock, `applied-secrets/<name>`), `secrets/<name>`, `api-key`, `runs/<time>/`.
+Files: `bin/`, `state/` (`lock`, held by the running worker or rollback, and `applied-secrets/<name>`), `secrets/<name>`, `api-key`, `runs/<time>/`.
 All are readable by root only. WiFi passwords sit in plain text in three of them: `secrets/<name>` (your
 input), `state/applied-secrets/<name>` (the last password applied, used to notice a change and to restore it
 on a revert) and, for a run that changes or deletes a WiFi broadcast, that run's `journal.json` (the password

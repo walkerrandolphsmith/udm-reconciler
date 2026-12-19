@@ -95,6 +95,7 @@ spec:
   from: {zone: iot}
   to: {zone: trusted}
   action: block
+  connectionStates: [NEW, INVALID]
 ---
 apiVersion: udm-reconciler/v1alpha1
 kind: FirewallPolicy
@@ -135,6 +136,7 @@ spec:
   from: {zone: lab}
   to: {zone: internal}
   action: block
+  connectionStates: [NEW, INVALID]
 ---
 apiVersion: udm-reconciler/v1alpha1
 kind: FirewallPolicy
@@ -143,14 +145,15 @@ spec:
   from: {zone: iot}
   to: {zone: internal}
   action: block
+  connectionStates: [NEW, INVALID]
 ---
-# IoT reaches the console only for DNS, DHCP and time; everything else to the console is blocked.
+# IoT reaches the console only for DNS, DHCP, time and mDNS (5353, so discovery can be forwarded); everything else to the console is blocked.
 apiVersion: udm-reconciler/v1alpha1
 kind: FirewallPolicy
 metadata: {name: iot-to-gateway-services}
 spec:
   from: {zone: iot}
-  to: {zone: gateway, ports: [53, 67, 123]}
+  to: {zone: gateway, ports: [53, 67, 123, 5353]}
   protocol: udp
   action: allow
 ---

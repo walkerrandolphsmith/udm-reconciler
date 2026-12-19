@@ -51,6 +51,16 @@ pub fn run(cfg: &Config, live: &Live, env: &Env, plan: &mut Plan) {
                 .into(),
         );
     }
+    for name in &cfg.console.admin_networks {
+        if !finals.iter().any(|n| &n.name == name) {
+            refuse(
+                plan,
+                "lockout",
+                "Console/adminNetworks",
+                format!("adminNetworks names {name:?}, which is no network on the console or in the file once applied, so nothing would be protected"),
+            );
+        }
+    }
     let mut protected: Vec<String> = cfg.console.admin_networks.clone();
     if let Some(n) = operator_net {
         protected.push(n.name.clone());
@@ -175,36 +185,44 @@ fn wifi_guards(cfg: &Config, live: &Live, st: &Step, operator: Option<u32>, plan
     }
 }
 
-/// Refuses a rule that would block the console's web UI or SSH from a network the operator administers from.
+/// True when the rule can match a packet in one of the `wanted` connection states; no states listed means all.
+fn matches_state(states: &[String], wanted: &[&str]) -> bool {
+    states.is_empty() || states.iter().any(|c| wanted.contains(&c.as_str()))
+}
+
+/// Refuses a rule that would block the console's web UI or SSH from a network the operator administers
+/// from: new connections to it, the packets that follow them, or the console's replies back.
 fn lockout(cfg: &Config, finals: &[FinalNet], protected: &[String], plan: &mut Plan) {
     for p in cfg.policies.iter().filter(|p| p.spec.ensure == Ensure::Present && p.spec.enabled) {
         let s = &p.spec;
-        if s.action == Action::Allow || !s.to.zone.eq_ignore_ascii_case("gateway") {
+        if s.action == Action::Allow || !matches!(s.protocol, Protocol::All | Protocol::Tcp | Protocol::TcpUdp) {
             continue;
         }
-        if !matches!(s.protocol, Protocol::All | Protocol::Tcp | Protocol::TcpUdp) {
-            continue;
-        }
-        if !s.to.ports.is_empty() && !s.to.ports.iter().any(|p| *p == 22 || *p == 443) {
-            continue;
-        }
-        if !s.connection_states.is_empty() && !s.connection_states.iter().any(|c| c == "NEW") {
-            continue;
-        }
+        let has_ssh_or_web = |ports: &[u16]| ports.is_empty() || ports.iter().any(|p| *p == 22 || *p == 443);
+        // Only INVALID or RELATED packets never carry an SSH or web session.
+        let inbound = s.to.zone.eq_ignore_ascii_case("gateway")
+            && has_ssh_or_web(&s.to.ports)
+            && matches_state(&s.connection_states, &["NEW", "ESTABLISHED"]);
+        let replies = s.from.zone.eq_ignore_ascii_case("gateway")
+            && has_ssh_or_web(&s.from.ports)
+            && matches_state(&s.connection_states, &["ESTABLISHED"]);
         for n in finals.iter().filter(|n| protected.contains(&n.name)) {
-            let covers = s.from.zone.eq_ignore_ascii_case(&n.zone)
-                && (s.from.networks.is_empty() || s.from.networks.contains(&n.name));
-            if covers {
-                refuse(
-                    plan,
-                    "lockout",
-                    format!("FirewallPolicy/{}", p.name),
-                    format!(
-                        "would block the console's SSH or web UI (22/443) from network {}, which you administer from",
-                        n.name
-                    ),
-                );
-            }
+            let on = |e: &Endpoint| {
+                e.zone.eq_ignore_ascii_case(&n.zone) && (e.networks.is_empty() || e.networks.contains(&n.name))
+            };
+            let what = if inbound && on(&s.from) {
+                "would block the console's SSH or web UI (22/443) from"
+            } else if replies && on(&s.to) {
+                "would drop the console's SSH and web UI replies (22/443) to"
+            } else {
+                continue;
+            };
+            refuse(
+                plan,
+                "lockout",
+                format!("FirewallPolicy/{}", p.name),
+                format!("{what} network {}, which you administer from", n.name),
+            );
         }
     }
 }

@@ -216,7 +216,7 @@ fn apply_writes_before_images_and_private_run_files_then_confirm_keeps_the_resul
     assert_eq!(b["Network:lab"], before, "before-image is the pre-apply object");
     let plan: Value = serde_json::from_str(&std::fs::read_to_string(dir.join("plan.json")).unwrap()).unwrap();
     assert_eq!(plan["steps"].as_array().unwrap().len(), 1);
-    for f in ["plan.json", "before.json", "after.json", "journal.json", "log", "status.json"] {
+    for f in ["plan.json", "before.json", "after.json", "journal.json", "log", "status.json", "worker.out"] {
         use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(dir.join(f)).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o600, "{f} must be owner-only");
@@ -554,7 +554,7 @@ fn removing_or_editing_a_declared_value_reaches_the_console() {
                 .replace(", description: narrow rule", "")
                 .replace(", connectionStates: [NEW]", ""),
         )
-        .replace(", ports: [53, 67, 123]}", "}")
+        .replace(", ports: [53, 67, 123, 5353]}", "}")
         .replace("  dhcp: {start: 192.168.40.6, stop: 192.168.40.254}\n", "")
     });
     let p = h.run(&["plan"]);
@@ -660,11 +660,11 @@ fn rolling_back_an_incompletely_reverted_run_does_not_recreate_what_is_back() {
     assert_eq!(h.apply_and_confirm().code(), 0);
     let run = h.runs().last().unwrap().clone();
     // The policy delete is undone first (newest first); the network restore then fails.
-    h.standin.with(|s| s.fail_write = Some(s.writes + 2));
-    let first = h.run(&["rollback", &run, "--yes"]);
+    h.standin.with(|s| s.fail_from = Some(s.writes + 2));
+    let first = h.run(&["rollback", &run, "--yes", "--retry-ms", "5"]);
     assert_eq!(first.code(), 1, "{}", first.all());
     assert_eq!(h.status(&run)["state"], "revert-incomplete");
-    h.standin.with(|s| s.fail_write = None);
+    h.standin.with(|s| s.fail_from = None);
     let second = h.run(&["rollback", &run, "--yes"]);
     assert_eq!(second.code(), 0, "{}", second.all());
     let n = h.standin.with(|s| s.policies.iter().filter(|p| p["name"] == "lab-to-internet").count());
@@ -733,4 +733,259 @@ fn passwords_sit_only_in_root_only_input_state_and_restore_files() {
         holders.iter().any(|r| r.ends_with("/journal.json")),
         "the update run keeps the password to restore: {holders:?}"
     );
+}
+
+// ---- review fixes: revert, locking, guards, plan -----------------------------------------------
+
+const API: &str = "apiVersion: udm-reconciler/v1alpha1\n";
+
+/// A custom zone and a network inside it, present or declared absent.
+fn scratch(present: bool, network_zone: &str) -> String {
+    let (zone, ens) = if present { ("{}", "") } else { ("{ensure: absent}", "  ensure: absent\n") };
+    format!(
+        "{API}kind: FirewallZone\nmetadata: {{name: scratch}}\nspec: {zone}\n---\n{API}kind: Network\nmetadata: {{name: scratch}}\nspec:\n  vlanId: 50\n  gateway: 192.168.50.1/24\n  zone: {network_zone}\n{ens}"
+    )
+}
+
+fn unconfirmed_apply(h: &Harness) -> (Out, String) {
+    let a = h.run(&["apply", "--yes", "--confirm-within", "2", "--poll-ms", "50", "--retry-ms", "5"]);
+    (a, h.runs().last().unwrap().clone())
+}
+
+#[test]
+fn deleting_a_zone_with_its_network_is_undone_by_the_revert_and_by_rollback() {
+    // The approved plan: an unconfirmed apply puts everything back. The zone returns before its network does.
+    let h = Harness::new("zone-delete");
+    append(&h, &scratch(true, "scratch"));
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    h.set_config(|t| t.replace(&scratch(true, "scratch"), &scratch(false, "scratch")));
+
+    let (a, run) = unconfirmed_apply(&h);
+    assert_eq!(a.code(), 1, "{}", a.all());
+    assert_eq!(h.status(&run)["state"], "reverted", "{}", h.status(&run));
+    assert_eq!(h.run(&["plan"]).code(), 2, "the deletes are pending again, nothing else");
+    h.standin.with(|s| {
+        let zone = s.zones.iter().find(|z| z["name"] == "scratch").expect("zone is back");
+        let net = s.networks.iter().find(|n| n["name"] == "scratch").expect("network is back");
+        assert_eq!(net["zoneId"], zone["id"], "the network sits in the recreated zone");
+    });
+
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    let run = h.runs().last().unwrap().clone();
+    let r = h.run(&["rollback", &run, "--yes"]);
+    assert_eq!(r.code(), 0, "{}", r.all());
+    assert_eq!(h.status(&run)["state"], "rolled-back");
+    h.standin.with(|s| assert!(s.networks.iter().any(|n| n["name"] == "scratch")));
+}
+
+#[test]
+fn a_network_moved_out_of_a_zone_the_same_run_deletes_reverts_cleanly() {
+    let h = Harness::new("zone-move");
+    append(&h, &scratch(true, "scratch"));
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    h.set_config(|t| {
+        t.replace(&scratch(true, "scratch"), &scratch(false, "trusted").replace("  ensure: absent\n", ""))
+    });
+    let p = h.run(&["plan"]);
+    assert_eq!(p.code(), 2, "{}", p.all());
+    let (_, run) = unconfirmed_apply(&h);
+    let st = h.status(&run);
+    assert_eq!(st["state"], "reverted", "a correct revert must not read as incomplete: {st}");
+}
+
+#[test]
+fn a_create_whose_answer_was_lost_is_still_undone() {
+    let h = Harness::new("lost-answer");
+    let baseline = pre_apply_snapshot(&h);
+    h.standin.with(|s| s.lose_answer = Some(1));
+    let a = h.run(&["apply", "--yes", "--confirm-within", "30", "--poll-ms", "50", "--retry-ms", "5"]);
+    assert_eq!(a.code(), 1, "{}", a.all());
+    let run = h.runs().last().unwrap().clone();
+    assert_eq!(h.status(&run)["state"], "reverted", "{}", h.status(&run));
+    assert_eq!(h.standin.snapshot(), baseline, "the write that landed unseen must be deleted too");
+}
+
+#[test]
+fn a_restore_the_console_refuses_once_is_tried_again() {
+    let h = Harness::new("retry");
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    h.set_config(|t| t.replacen("start: 192.168.40.6", "start: 192.168.40.50", 1));
+    let baseline = pre_apply_snapshot(&h);
+    // Write 1 of this run is the update; write 2 is the restore, which the console refuses once.
+    h.standin.with(|s| s.fail_write = Some(s.writes + 2));
+    let (a, run) = unconfirmed_apply(&h);
+    assert_eq!(a.code(), 1, "{}", a.all());
+    assert_eq!(h.status(&run)["state"], "reverted", "{}", h.status(&run));
+    assert_eq!(h.standin.snapshot(), baseline);
+}
+
+#[test]
+fn an_adopted_wifi_name_the_console_never_shows_a_password_for_is_still_put_back() {
+    // Phase-2 style adoption of a WPA2/WPA3 name: the restore body must carry a passphrase the schema requires.
+    let h = Harness::new("restore-pass");
+    h.standin.with(|s| {
+        s.wifi[0]["securityConfiguration"] = json!({"type": "WPA2_WPA3_PERSONAL", "passphrase": "old-home-password",
+            "pmfMode": "OPTIONAL", "wpa3FastRoamingEnabled": false,
+            "saeConfiguration": {"anticloggingThresholdSeconds": 5, "syncTimeSeconds": 5}});
+        s.clients.retain(|c| c["id"] != "00000000-0000-4000-8000-000000000400");
+    });
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    append(&h, &format!("{API}kind: WifiBroadcast\nmetadata: {{name: home}}\nspec:\n  ssid: HomeWifi\n  network: iot\n  security: wpa2-wpa3\n  passwordFile: iot\n"));
+    let (_, run) = unconfirmed_apply(&h);
+    let st = h.status(&run);
+    assert_eq!(st["state"], "reverted", "{st}");
+    h.standin
+        .with(|s| assert_eq!(s.wifi.iter().find(|w| w["name"] == "HomeWifi").unwrap()["network"]["type"], "NATIVE"));
+}
+
+#[test]
+fn a_worker_that_dies_is_noticed_by_the_apply_that_started_it() {
+    let h = Harness::new("dead-worker");
+    let mut launcher = h
+        .cmd(&["apply", "--yes", "--confirm-within", "60", "--poll-ms", "50"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let run = h.wait_state("awaiting-confirm", 15);
+    let worker = h.status(&run)["worker_pid"].as_u64().unwrap() as i32;
+    unsafe { libc::kill(worker, libc::SIGKILL) };
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let status = loop {
+        if let Some(s) = launcher.try_wait().unwrap() {
+            break s;
+        }
+        if std::time::Instant::now() > end {
+            launcher.kill().unwrap();
+            panic!("apply kept waiting on a worker that is gone");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    };
+    assert_eq!(status.code(), Some(1));
+    let mut err = String::new();
+    std::io::Read::read_to_string(&mut launcher.stderr.take().unwrap(), &mut err).unwrap();
+    assert!(err.contains("stopped unexpectedly"), "{err}");
+    // The kernel dropped the dead worker's lock, so the next run may start.
+    let r = h.run(&["rollback", &run, "--yes"]);
+    assert_eq!(r.code(), 0, "{}", r.all());
+    assert_eq!(h.run(&["apply", "--yes", "--confirm-within", "2", "--poll-ms", "50"]).code(), 1);
+    assert_eq!(h.status(h.runs().last().unwrap())["state"], "reverted");
+}
+
+#[test]
+fn guard_refuses_a_rule_that_drops_established_packets_or_replies() {
+    let rule = |from: &str, to: &str, states: &str| {
+        format!("{API}kind: FirewallPolicy\nmetadata: {{name: cut-off}}\nspec:\n  from: {from}\n  to: {to}\n  protocol: tcp\n  action: block\n  connectionStates: {states}\n")
+    };
+    // The operator's SSH address sits on Default, in the Internal zone.
+    let h = Harness::new("g-established");
+    append(&h, &rule("{zone: internal}", "{zone: gateway, ports: [22]}", "[ESTABLISHED]"));
+    refused(&h, "lockout");
+    let h = Harness::new("g-replies");
+    append(&h, &rule("{zone: gateway}", "{zone: internal}", "[ESTABLISHED]"));
+    refused(&h, "lockout");
+
+    for (from, to, states) in [
+        ("{zone: internal}", "{zone: gateway, ports: [22]}", "[INVALID]"),
+        ("{zone: gateway}", "{zone: internal}", "[NEW]"),
+    ] {
+        let h = Harness::new("g-established-near");
+        append(&h, &rule(from, to, states));
+        let p = h.run(&["plan"]);
+        assert_eq!(p.code(), 2, "{from} -> {to} {states} must pass: {}", p.out());
+    }
+}
+
+#[test]
+fn guard_refuses_an_admin_network_name_that_matches_nothing() {
+    let h = Harness::new("g-admin-typo");
+    h.set_config(|t| t.replacen("  site: default", "  site: default\n  adminNetworks: [trustd]", 1));
+    refused(&h, "lockout");
+    let p = h.run(&["plan"]);
+    assert!(p.out().contains("\"trustd\""), "the refusal names the entry: {}", p.out());
+}
+
+#[test]
+fn plan_shows_a_schedule_or_mac_filter_added_in_the_app_and_unsets_it() {
+    let h = Harness::new("ui-edit");
+    append(&h, NARROW);
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    assert_eq!(h.run(&["plan"]).code(), 0);
+    h.standin.with(|s| {
+        let p = s.policies.iter_mut().find(|p| p["name"] == "narrow").unwrap();
+        p["schedule"] = json!({"mode": "EVERY_DAY", "timeRangeSchedule": {"startTime": "22:00", "endTime": "06:00"}});
+        p["source"]["trafficFilter"]["macAddressFilter"] = json!({"macAddresses": ["aa:bb:cc:dd:ee:ff"]});
+    });
+    let p = h.run(&["plan"]);
+    assert_eq!(p.code(), 2, "{}", p.all());
+    for want in [
+        "schedule: removed from the file -> unset",
+        "source.trafficFilter.macAddressFilter: removed from the file -> unset",
+    ] {
+        assert!(p.out().contains(want), "missing {want:?} in {}", p.out());
+    }
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    let after = policy(&h, "narrow").unwrap();
+    assert!(
+        after.get("schedule").is_none() && after["source"]["trafficFilter"].get("macAddressFilter").is_none(),
+        "{after}"
+    );
+    assert_eq!(h.run(&["plan"]).code(), 0);
+}
+
+#[test]
+fn changing_a_variant_sends_the_new_one_whole_without_the_old_ones_fields() {
+    let h = Harness::new("variant");
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    h.set_config(|t| {
+        t.replacen(
+            "metadata: {name: trusted-to-iot}\nspec:\n  from: {zone: trusted}\n  to: {zone: iot}\n  action: allow",
+            "metadata: {name: trusted-to-iot}\nspec:\n  from: {zone: trusted}\n  to: {zone: iot}\n  action: block",
+            1,
+        )
+        .replacen(
+            "  ssid: ExampleTrusted\n  network: trusted\n  security: wpa2-wpa3",
+            "  ssid: ExampleTrusted\n  network: trusted\n  security: wpa2",
+            1,
+        )
+        .replacen(
+            "  to: {zone: gateway, ports: [53, 67, 123, 5353]}\n  protocol: udp",
+            "  to: {zone: gateway, ports: [53, 67, 123, 5353]}\n  protocol: tcp_udp",
+            1,
+        )
+    });
+    let a = h.apply_and_confirm();
+    assert_eq!(a.code(), 0, "{}", a.all());
+    assert_eq!(policy(&h, "trusted-to-iot").unwrap()["action"], json!({"type": "BLOCK"}));
+    assert_eq!(
+        policy(&h, "iot-to-gateway-services").unwrap()["ipProtocolScope"]["protocolFilter"],
+        json!({"type": "PRESET", "preset": {"name": "TCP_UDP"}})
+    );
+    h.standin.with(|s| {
+        let w = s.wifi.iter().find(|w| w["name"] == "ExampleTrusted").unwrap();
+        assert_eq!(
+            w["securityConfiguration"],
+            json!({"type": "WPA2_PERSONAL", "passphrase": "password-for-trusted-network"})
+        );
+    });
+    assert_eq!(h.run(&["plan"]).code(), 0);
+}
+
+#[test]
+fn a_wifi_name_with_several_passwords_is_refused_and_none_reaches_the_output() {
+    let h = Harness::new("psk-list");
+    h.standin.with(|s| {
+        let mut w = s.wifi[0].clone();
+        w["id"] = json!("00000000-0000-4000-8000-000000000301");
+        w["name"] = json!("FamilyWifi");
+        w["securityConfiguration"] = json!({"type": "WPA2_PERSONAL", "passphrase": "main-family-secret",
+            "presharedKeys": [{"passphrase": "guest-room-secret", "networkId": "00000000-0000-4000-8000-000000000100"}]});
+        s.wifi.push(w);
+    });
+    h.standin.with(|s| s.echo_passphrase = true);
+    append(&h, &format!("{API}kind: WifiBroadcast\nmetadata: {{name: family}}\nspec:\n  ssid: FamilyWifi\n  network: iot\n  security: wpa2\n  passwordFile: iot\n"));
+    let p = h.run(&["plan", "-o", "json"]);
+    assert_eq!(p.code(), 3, "{}", p.all());
+    assert!(p.out().contains("wifi-several-passwords"), "{}", p.out());
+    assert!(!p.all().contains("guest-room-secret") && !p.all().contains("main-family-secret"), "{}", p.all());
 }

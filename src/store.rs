@@ -1,11 +1,13 @@
 //! Files under the data directory (default /data/udm-reconciler). Everything is created mode 0600
-//! in directories mode 0700, since run files can hold console responses.
+//! in directories mode 0700, since run files can hold console responses, including the worker's
+//! own output.
 
 use crate::util::{now_unix, run_stamp, write_private};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 pub const DEFAULT_DIR: &str = "/data/udm-reconciler";
@@ -120,47 +122,97 @@ impl Dirs {
             .find(|id| self.status(id).map(|s| states.contains(&s.state.as_str())).unwrap_or(false))
     }
 
-    /// Takes the single apply lock, replacing one left by a run that already finished or died.
-    pub fn take_lock(&self, id: &str) -> Result<(), String> {
-        let lock = self.lock();
-        if let Ok(held) = fs::read_to_string(&lock) {
-            let held = held.trim();
-            let live = self
-                .status(held)
-                .map(|s| !FINAL_STATES.contains(&s.state.as_str()) && s.worker_pid.map(pid_alive).unwrap_or(false));
-            if live == Some(true) {
-                return Err(format!("run {held} is still in progress; confirm it or wait for its revert first"));
-            }
+    /// Takes the single lock for the life of the returned guard. It is a kernel `flock`, which the
+    /// kernel drops when the holder dies, so a lock never outlives its worker and a reused process id
+    /// cannot keep it. The file's text names the holder for messages.
+    pub fn try_lock(&self, holder: &str) -> Result<LockGuard, String> {
+        use std::io::Write;
+        let file = self.open_lock()?;
+        // SAFETY: flock on a descriptor this function owns.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+            let held = self.lock_holder().unwrap_or_else(|| "another run".into());
+            return Err(format!("run {held} is still in progress; confirm it or wait for its revert first"));
         }
-        write_private(&lock, id.as_bytes()).map_err(|e| e.to_string())
+        file.set_len(0).map_err(|e| e.to_string())?;
+        (&file).write_all(holder.as_bytes()).map_err(|e| e.to_string())?;
+        Ok(LockGuard(file))
     }
 
-    pub fn release_lock(&self, id: &str) {
-        if fs::read_to_string(self.lock()).map(|h| h.trim() == id).unwrap_or(false) {
-            let _ = fs::remove_file(self.lock());
+    fn open_lock(&self) -> Result<fs::File, String> {
+        fs::create_dir_all(self.state()).map_err(|e| e.to_string())?;
+        fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .mode(0o600)
+            .open(self.lock())
+            .map_err(|e| e.to_string())
+    }
+
+    /// The run or rollback that holds the lock now, if any.
+    pub fn lock_holder(&self) -> Option<String> {
+        let file = self.open_lock().ok()?;
+        // SAFETY: flock on a descriptor this function owns; a lock it takes is dropped with the file.
+        if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+            return None;
         }
+        Some(fs::read_to_string(self.lock()).unwrap_or_default().trim().to_string())
     }
 }
+
+/// Holds the lock until dropped.
+pub struct LockGuard(#[allow(dead_code)] fs::File);
 
 impl Dirs {
     /// Runs that stopped before reaching a final state, such as after a reboot of the console.
     pub fn interrupted_runs(&self) -> Vec<String> {
+        let holder = self.lock_holder();
         self.run_ids()
             .into_iter()
             .filter(|id| {
-                self.status(id)
-                    .map(|s| !FINAL_STATES.contains(&s.state.as_str()) && !s.worker_pid.map(pid_alive).unwrap_or(false))
-                    .unwrap_or(false)
+                self.status(id).map(|s| !FINAL_STATES.contains(&s.state.as_str())).unwrap_or(false)
+                    && holder.as_deref() != Some(id.as_str())
             })
             .collect()
     }
 }
 
-pub fn pid_alive(pid: u32) -> bool {
-    // SAFETY: signal 0 only checks that the process exists.
-    unsafe { libc::kill(pid as i32, 0) == 0 }
-}
-
 pub fn read_value(p: &Path) -> Option<Value> {
     serde_json::from_str(&fs::read_to_string(p).ok()?).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dirs(label: &str) -> Dirs {
+        let root = std::env::temp_dir().join(format!("udm-store-{label}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        Dirs::new(root)
+    }
+
+    #[test]
+    fn a_rollback_holds_the_lock_against_an_apply_until_it_ends() {
+        let d = dirs("held");
+        let rollback = d.try_lock("rollback-20261218T150900Z").unwrap();
+        let err = d.try_lock("20261219T000000Z").err().unwrap();
+        assert!(err.contains("rollback-20261218T150900Z") && err.contains("still in progress"), "{err}");
+        assert_eq!(d.lock_holder().as_deref(), Some("rollback-20261218T150900Z"));
+        drop(rollback);
+        assert_eq!(d.lock_holder(), None);
+        assert!(d.try_lock("20261219T000000Z").is_ok());
+        let _ = fs::remove_dir_all(&d.root);
+    }
+
+    #[test]
+    fn a_lock_file_left_by_a_dead_holder_does_not_block() {
+        let d = dirs("stale");
+        d.ensure().unwrap();
+        // The text names a holder, but no process holds the kernel lock: the holder died.
+        fs::write(d.lock(), "20261218T150900Z").unwrap();
+        assert_eq!(d.lock_holder(), None);
+        assert!(d.try_lock("20261219T000000Z").is_ok());
+        let _ = fs::remove_dir_all(&d.root);
+    }
 }

@@ -1,5 +1,6 @@
-//! Every request body the program can build, checked against the published UniFi Network API
-//! schemas (10.1.68 and 11.0.99), so a body the console would reject fails here first.
+//! The create bodies the program builds for the shipped example, checked against the published
+//! UniFi Network API schemas (10.1.68 and 11.0.99), so a body the console would reject fails here
+//! first. Update and restore bodies are checked by the journeys, whose stand-in applies the same schemas.
 
 mod support;
 use serde_json::{json, Value};
@@ -103,7 +104,8 @@ fn policy_bodies_carry_the_ports_protocol_and_connection_states_declared() {
     assert_eq!(
         p["destination"]["trafficFilter"]["portFilter"]["items"],
         json!([
-            {"type": "PORT_NUMBER", "value": 53}, {"type": "PORT_NUMBER", "value": 67}, {"type": "PORT_NUMBER", "value": 123}
+            {"type": "PORT_NUMBER", "value": 53}, {"type": "PORT_NUMBER", "value": 67}, {"type": "PORT_NUMBER", "value": 123},
+            {"type": "PORT_NUMBER", "value": 5353}
         ])
     );
     assert_eq!(p["ipProtocolScope"]["protocolFilter"]["protocol"]["name"], "udp");
@@ -111,4 +113,9 @@ fn policy_bodies_carry_the_ports_protocol_and_connection_states_declared() {
     let rest = &all.iter().find(|(_, l, _)| l == "FirewallPolicy/iot-to-gateway-rest").unwrap().2;
     assert_eq!(rest["connectionStateFilter"], json!(["NEW", "INVALID"]));
     assert_eq!(rest["action"], json!({"type": "BLOCK"}));
+    // Replies to connections started from the internal side must pass, so these block only new and invalid packets.
+    for name in ["iot-to-trusted", "iot-to-internal", "lab-to-internal"] {
+        let b = &all.iter().find(|(_, l, _)| *l == format!("FirewallPolicy/{name}")).unwrap().2;
+        assert_eq!(b["connectionStateFilter"], json!(["NEW", "INVALID"]), "{name}");
+    }
 }
