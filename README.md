@@ -8,9 +8,10 @@ back unless you confirm within five minutes.
 - Changes things only through UniFi Network's documented local API (v1, with an API key), so every change is
   stored by the Network app, shown in its UI and kept across reboots and firmware updates.
 - Built for the zone-based firewall of Network 10.1 and newer.
-- Supports any UniFi OS console running Network 10.1 or newer. `validate` and `plan` have been run on a UDM Pro;
-  `apply`, `confirm` and the automatic revert have been tested only against an in-process stand-in of the API,
-  so treat your first apply as a test of your own recovery path.
+- Supports any UniFi OS console running Network 10.1 or newer, but it has not yet been run on one. All
+  commands, including `apply`, `confirm` and the automatic revert, have been tested only against an
+  in-process stand-in of the API, so treat your first `plan` and your first apply as tests of your own setup
+  and recovery path.
 - Runs when you run it. There is no background loop.
 
 > **Read this first.** A wrong network or firewall change can cut you off from your own console. The guards,
