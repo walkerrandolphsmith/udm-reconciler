@@ -3,9 +3,11 @@
 //! Only presentation lives here: it reads a `Plan` and never changes it, so the JSON output, the
 //! guards' `Step.changes` strings and the plan digest stay as they are.
 
+use crate::config::Config;
 use crate::exec::{before_key, Befores};
 use crate::plan::{writable, Kind, Op, Plan, Step};
 use serde_json::Value;
+use std::collections::BTreeMap;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Style {
@@ -36,12 +38,20 @@ impl Style {
     }
 }
 
-/// Color is for a person at a terminal. A pipe, `NO_COLOR` (when non-empty, per no-color.org), a
-/// dumb terminal and `--no-color` all keep the symbols and spacing but drop the escape codes.
-pub fn color_enabled(is_terminal: bool, no_color_flag: bool) -> bool {
-    let no_color_env = std::env::var_os("NO_COLOR").is_some_and(|v| !v.is_empty());
-    let dumb = std::env::var("TERM").map(|t| t == "dumb").unwrap_or(false);
-    is_terminal && !no_color_flag && !no_color_env && !dumb
+/// Color is for a person at a terminal. A pipe, a non-empty `NO_COLOR` (no-color.org), `TERM=dumb`
+/// and `--no-color` keep the symbols and spacing but drop the escape codes. The environment is passed in
+/// so each case can be tested without touching the process.
+pub fn color_enabled(is_terminal: bool, no_color_flag: bool, no_color_env: Option<&str>, term: Option<&str>) -> bool {
+    is_terminal && !no_color_flag && no_color_env.unwrap_or("").is_empty() && term != Some("dumb")
+}
+
+/// What a plan is drawn from beyond the plan itself.
+pub struct Context<'a> {
+    pub cfg: &'a Config,
+    /// The console's current objects, for what a delete removes.
+    pub priors: &'a Befores,
+    /// Console id to object name, so an id in a value reads as the name it stands for.
+    pub names: &'a BTreeMap<String, String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,18 +74,17 @@ fn is_sensitive_key(k: &str) -> bool {
 
 const SENSITIVE: &str = "(sensitive value)";
 
-/// One value on one line. Placeholders show the name they stand for; secrets never show.
-fn inline(v: &Value) -> String {
+/// One value on one line. Console ids show the name they stand for; secrets never show.
+fn inline(v: &Value, names: &BTreeMap<String, String>) -> String {
     match v {
-        Value::String(s) if s.starts_with("@secret:") => SENSITIVE.into(),
-        Value::String(s) if s.starts_with('@') && s.contains(':') => {
-            serde_json::to_string(&s[s.find(':').unwrap_or(0) + 1..]).unwrap_or_default()
-        }
-        Value::Array(a) => format!("[{}]", a.iter().map(inline).collect::<Vec<_>>().join(", ")),
+        Value::String(s) if names.contains_key(s) => serde_json::to_string(&names[s]).unwrap_or_default(),
+        Value::Array(a) => format!("[{}]", a.iter().map(|x| inline(x, names)).collect::<Vec<_>>().join(", ")),
         Value::Object(o) => {
             let parts: Vec<String> = o
                 .iter()
-                .map(|(k, x)| format!("{k} = {}", if is_sensitive_key(k) { SENSITIVE.to_string() } else { inline(x) }))
+                .map(|(k, x)| {
+                    format!("{k} = {}", if is_sensitive_key(k) { SENSITIVE.to_string() } else { inline(x, names) })
+                })
                 .collect();
             format!("{{{}}}", parts.join(", "))
         }
@@ -83,8 +92,15 @@ fn inline(v: &Value) -> String {
     }
 }
 
+/// Swaps each known console id inside already-formatted `old -> new` text for its name.
+fn name_ids(text: &str, names: &BTreeMap<String, String>) -> String {
+    names.iter().fold(text.to_string(), |acc, (id, name)| {
+        acc.replace(&format!("\"{id}\""), &serde_json::to_string(name).unwrap_or_default())
+    })
+}
+
 /// Objects become dotted paths; lists and scalars stay on one line.
-fn flatten(prefix: &str, v: &Value, out: &mut Vec<(String, String)>) {
+fn flatten(prefix: &str, v: &Value, names: &BTreeMap<String, String>, out: &mut Vec<(String, String)>) {
     match v {
         Value::Object(o) if !o.is_empty() => {
             for (k, x) in o {
@@ -92,12 +108,12 @@ fn flatten(prefix: &str, v: &Value, out: &mut Vec<(String, String)>) {
                 if is_sensitive_key(k) {
                     out.push((p, SENSITIVE.into()));
                 } else {
-                    flatten(&p, x, out);
+                    flatten(&p, x, names, out);
                 }
             }
         }
         Value::Null => {}
-        other => out.push((prefix.to_string(), inline(other))),
+        other => out.push((prefix.to_string(), inline(other, names))),
     }
 }
 
@@ -108,28 +124,29 @@ struct Field {
     value: Option<String>,
 }
 
-fn create_fields(st: &Step) -> Vec<Field> {
-    if let Some(order) = &st.order {
-        return vec![Field {
-            sym: '+',
-            path: "policies".into(),
-            value: Some(inline(&serde_json::json!(order.policies))),
-        }];
-    }
+/// A new object shows what its YAML document declares, under the names the YAML uses.
+fn create_fields(st: &Step, ctx: &Context) -> Vec<Field> {
+    let cfg = ctx.cfg;
+    let declared = match st.kind {
+        Kind::Zone => cfg.zones.iter().find(|n| n.name == st.name).map(|n| &n.declared),
+        Kind::Network => cfg.networks.iter().find(|n| n.name == st.name).map(|n| &n.declared),
+        Kind::Wifi => cfg.wifi.iter().find(|n| n.name == st.name).map(|n| &n.declared),
+        Kind::Policy => cfg.policies.iter().find(|n| n.name == st.name).map(|n| &n.declared),
+        Kind::Ordering => None,
+    };
     let mut flat = vec![];
-    if let Some(b) = &st.body {
-        flatten("", b, &mut flat);
+    if let Some(Value::Object(spec)) = declared {
+        for (k, v) in spec.iter().filter(|(k, _)| k.as_str() != "ensure") {
+            flatten(k, v, ctx.names, &mut flat);
+        }
     }
     flat.into_iter().map(|(path, v)| Field { sym: '+', path, value: Some(v) }).collect()
 }
 
-fn update_fields(st: &Step) -> Vec<Field> {
+fn update_fields(st: &Step, ctx: &Context) -> Vec<Field> {
     if let Some(order) = &st.order {
-        return vec![Field {
-            sym: '~',
-            path: "policies".into(),
-            value: Some(inline(&serde_json::json!(order.policies))),
-        }];
+        let list = inline(&serde_json::json!(order.policies), ctx.names);
+        return vec![Field { sym: '~', path: "policies".into(), value: Some(list) }];
     }
     st.changes
         .iter()
@@ -137,6 +154,7 @@ fn update_fields(st: &Step) -> Vec<Field> {
             let Some((path, rest)) = line.split_once(": ") else {
                 return Field { sym: '~', path: line.clone(), value: None };
             };
+            let rest = name_ids(rest, ctx.names);
             if is_sensitive_key(path) {
                 return Field { sym: '~', path: path.into(), value: Some(SENSITIVE.into()) };
             }
@@ -146,23 +164,23 @@ fn update_fields(st: &Step) -> Vec<Field> {
             if rest == "removed from the file -> unset" {
                 return Field { sym: '~', path: path.into(), value: Some("(removed from the file) -> null".into()) };
             }
-            Field { sym: '~', path: path.into(), value: Some(rest.into()) }
+            Field { sym: '~', path: path.into(), value: Some(rest) }
         })
         .collect()
 }
 
-fn delete_fields(st: &Step, priors: &Befores) -> Vec<Field> {
-    let Some(prior) = priors.get(&before_key(st.kind, &st.name)) else { return vec![] };
+fn delete_fields(st: &Step, ctx: &Context) -> Vec<Field> {
+    let Some(prior) = ctx.priors.get(&before_key(st.kind, &st.name)) else { return vec![] };
     let mut flat = vec![];
-    flatten("", &writable(prior), &mut flat);
+    flatten("", &writable(prior), ctx.names, &mut flat);
     flat.into_iter().map(|(path, v)| Field { sym: '-', path, value: Some(format!("{v} -> null")) }).collect()
 }
 
-fn block(st: &Step, priors: &Befores, s: Style) -> String {
+fn block(st: &Step, ctx: &Context, s: Style) -> String {
     let (verb, sym, fields) = match st.op {
-        Op::Create => ("will be created", '+', create_fields(st)),
-        Op::Update => ("will be updated in-place", '~', update_fields(st)),
-        Op::Delete => ("will be destroyed", '-', delete_fields(st, priors)),
+        Op::Create => ("will be created", '+', create_fields(st, ctx)),
+        Op::Update => ("will be updated in-place", '~', update_fields(st, ctx)),
+        Op::Delete => ("will be destroyed", '-', delete_fields(st, ctx)),
     };
     let paint_sym = |c: char, text: &str| match c {
         '+' => s.green(text),
@@ -199,8 +217,8 @@ pub fn totals_line(t: Totals) -> String {
     format!("{} to add, {} to change, {} to destroy.", t.add, t.change, t.destroy)
 }
 
-/// The whole human plan. `priors` holds the console's current objects, used to show what a delete removes.
-pub fn plan(plan: &Plan, priors: &Befores, s: Style) -> String {
+/// The whole human plan.
+pub fn plan(plan: &Plan, ctx: &Context, s: Style) -> String {
     let t = totals(plan);
     let blocked = !plan.refusals.is_empty();
     let mut out = format!("Site {} (UniFi Network {})\n\n", plan.site, plan.version);
@@ -234,7 +252,7 @@ pub fn plan(plan: &Plan, priors: &Befores, s: Style) -> String {
             "\nudm-reconciler will perform the following actions:\n\n".to_string()
         };
         for st in &plan.steps {
-            out += &block(st, priors, s);
+            out += &block(st, ctx, s);
             out.push('\n');
         }
     }
@@ -272,7 +290,6 @@ fn diagnostics(plan: &Plan, s: Style) -> String {
 /// One line per completed action, printed once as the worker's journal advances.
 pub fn progress_line(kind: Kind, name: &str, op: Op, s: Style) -> String {
     let what = match (kind, op) {
-        (Kind::Ordering, _) => "Modification complete",
         (_, Op::Create) => "Creation complete",
         (_, Op::Update) => "Modification complete",
         (_, Op::Delete) => "Destruction complete",
@@ -305,44 +322,82 @@ mod tests {
     use crate::plan::{Order, Refusal};
     use serde_json::json;
 
-    fn step(kind: Kind, name: &str, op: Op, body: Option<Value>, changes: &[&str]) -> Step {
+    const YAML: &str = "apiVersion: udm-reconciler/v1alpha1
+kind: FirewallZone
+metadata: {name: iot}
+spec: {}
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallZone
+metadata: {name: lab}
+spec: {}
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: Network
+metadata: {name: iot}
+spec:
+  vlanId: 30
+  gateway: 192.168.30.1/24
+  dhcp: {start: 192.168.30.6, stop: 192.168.30.254}
+  zone: iot
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: WifiBroadcast
+metadata: {name: iot}
+spec:
+  ssid: ExampleIoT
+  network: iot
+  security: wpa2
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: iot-to-lab}
+spec:
+  from: {zone: iot}
+  to: {zone: lab, ports: [53, 123]}
+  action: block
+  protocol: tcp_udp
+  ensure: present
+";
+
+    fn cfg() -> Config {
+        crate::config::load(YAML).expect("test config is valid")
+    }
+
+    fn render(p: &Plan, priors: &Befores, names: &BTreeMap<String, String>, s: Style) -> String {
+        plan(p, &Context { cfg: &cfg(), priors, names }, s)
+    }
+
+    fn step(kind: Kind, name: &str, op: Op, changes: &[&str]) -> Step {
         Step {
             kind,
             name: name.into(),
             op,
             id: None,
-            body,
+            body: None,
             changes: changes.iter().map(|s| s.to_string()).collect(),
             order: None,
         }
     }
 
     fn sample() -> Plan {
-        let mut order = step(Kind::Ordering, "iot->gateway", Op::Update, None, &["order a, b"]);
-        order.order = Some(Order {
-            from: "@zone:iot".into(),
-            to: "@zone:gateway".into(),
-            policies: vec!["a".into(), "b".into()],
-        });
+        let mut order = step(Kind::Ordering, "iot->lab", Op::Update, &["order a, b"]);
+        order.order =
+            Some(Order { from: "@zone:iot".into(), to: "@zone:lab".into(), policies: vec!["a".into(), "b".into()] });
         Plan {
             version: "11.1.61".into(),
             site: "default".into(),
             steps: vec![
-                step(
-                    Kind::Network,
-                    "iot",
-                    Op::Create,
-                    Some(
-                        json!({"vlanId": 30, "zoneId": "@zone:iot", "ipv4Configuration": {"hostIpAddress": "192.168.30.1"}}),
-                    ),
-                    &["vlan 30"],
-                ),
+                step(Kind::Network, "iot", Op::Create, &["vlan 30"]),
                 step(
                     Kind::Network,
                     "lab",
                     Op::Update,
-                    None,
-                    &["ipv4Configuration.x: \"a\" -> \"b\"", "schedule: removed from the file -> unset"],
+                    &[
+                        "ipv4Configuration.x: \"a\" -> \"b\"",
+                        "schedule: removed from the file -> unset",
+                        "network.networkId: unset -> \"id-iot\"",
+                    ],
                 ),
                 order,
             ],
@@ -350,15 +405,18 @@ mod tests {
         }
     }
 
+    fn names() -> BTreeMap<String, String> {
+        BTreeMap::from([("id-iot".to_string(), "iot".to_string())])
+    }
+
     #[test]
-    fn counts_every_step_once_with_a_reorder_as_a_change() {
-        // Source: the captain's Network 11.1.61 run reported 0 updates beside a PolicyOrder step.
+    fn a_reorder_counts_as_a_change_beside_the_creates() {
         assert_eq!(totals(&sample()), Totals { add: 1, change: 2, destroy: 0 });
     }
 
     #[test]
-    fn plain_output_has_the_terraform_shape_and_no_escape_codes() {
-        let text = plan(&sample(), &Befores::new(), Style::PLAIN);
+    fn plain_output_has_the_terraform_shape_with_yaml_paths_and_names() {
+        let text = render(&sample(), &Befores::new(), &names(), Style::PLAIN);
         let want = "Site default (UniFi Network 11.1.61)
 
 Resource actions are indicated with the following symbols:
@@ -369,19 +427,22 @@ udm-reconciler will perform the following actions:
 
   # Network/iot will be created
   + resource \"Network\" \"iot\" {
-      + ipv4Configuration.hostIpAddress = \"192.168.30.1\"
-      + vlanId                          = 30
-      + zoneId                          = \"iot\"
+      + dhcp.start = \"192.168.30.6\"
+      + dhcp.stop  = \"192.168.30.254\"
+      + gateway    = \"192.168.30.1/24\"
+      + vlanId     = 30
+      + zone       = \"iot\"
     }
 
   # Network/lab will be updated in-place
   ~ resource \"Network\" \"lab\" {
       ~ ipv4Configuration.x = \"a\" -> \"b\"
       ~ schedule            = (removed from the file) -> null
+      + network.networkId   = \"iot\"
     }
 
-  # PolicyOrder/iot->gateway will be updated in-place
-  ~ resource \"PolicyOrder\" \"iot->gateway\" {
+  # PolicyOrder/iot->lab will be updated in-place
+  ~ resource \"PolicyOrder\" \"iot->lab\" {
       ~ policies = [\"a\", \"b\"]
     }
 
@@ -391,8 +452,22 @@ Plan: 1 to add, 2 to change, 0 to destroy.
     }
 
     #[test]
+    fn a_new_policy_lists_only_declared_fields_and_never_the_ensure_flag() {
+        let p = Plan { steps: vec![step(Kind::Policy, "iot-to-lab", Op::Create, &[])], ..Default::default() };
+        let text = render(&p, &Befores::new(), &BTreeMap::new(), Style::PLAIN);
+        let fields = "      + action    = \"block\"
+      + from.zone = \"iot\"
+      + protocol  = \"tcp_udp\"
+      + to.ports  = [53, 123]
+      + to.zone   = \"lab\"
+";
+        assert!(text.contains(fields), "{text}");
+        assert!(!text.contains("ensure"), "{text}");
+    }
+
+    #[test]
     fn color_marks_symbols_headings_and_totals() {
-        let text = plan(&sample(), &Befores::new(), Style { color: true });
+        let text = render(&sample(), &Befores::new(), &names(), Style { color: true });
         assert!(text.contains("\x1b[1m# Network/iot will be created\x1b[0m"), "{text:?}");
         assert!(text.contains("\x1b[32m+\x1b[0m resource"), "{text:?}");
         assert!(text.contains("\x1b[33m~\x1b[0m resource"), "{text:?}");
@@ -402,32 +477,43 @@ Plan: 1 to add, 2 to change, 0 to destroy.
     #[test]
     fn secrets_never_reach_the_output() {
         let mut p = Plan::default();
-        p.steps.push(step(
-            Kind::Wifi,
-            "iot",
-            Op::Create,
-            Some(
-                json!({"name": "IoT", "securityConfiguration": {"passphrase": "@secret:iot", "type": "WPA2_PERSONAL"}}),
-            ),
-            &[],
-        ));
+        p.steps.push(step(Kind::Wifi, "iot", Op::Create, &[]));
         p.steps.push(step(
             Kind::Wifi,
             "home",
             Op::Update,
-            None,
             &["securityConfiguration.passphrase: changed (value not shown)"],
         ));
+        p.steps.push(step(Kind::Wifi, "old", Op::Delete, &["delete WiFi broadcast"]));
         let mut priors = Befores::new();
-        p.steps.push(step(Kind::Wifi, "old", Op::Delete, None, &["delete WiFi broadcast"]));
         priors.insert(
             before_key(Kind::Wifi, "old"),
             json!({"id": "x", "name": "Old", "securityConfiguration": {"passphrase": "hunter2hunter2"}}),
         );
-        let text = plan(&p, &priors, Style::PLAIN);
-        assert!(!text.contains("hunter2") && !text.contains("@secret"), "{text}");
+        let text = render(&p, &priors, &BTreeMap::new(), Style::PLAIN);
+        assert!(!text.contains("hunter2"), "{text}");
         assert!(text.contains("securityConfiguration.passphrase = (sensitive value)\n"), "{text}");
+        assert!(text.contains("- securityConfiguration.passphrase = (sensitive value) -> null"), "{text}");
         assert!(text.contains("= \"Old\" -> null"), "{text}");
+    }
+
+    #[test]
+    fn a_destroy_lists_what_it_removes_with_names_for_ids() {
+        let mut p = Plan::default();
+        p.steps.push(step(Kind::Network, "old", Op::Delete, &["delete network"]));
+        let mut priors = Befores::new();
+        priors.insert(
+            before_key(Kind::Network, "old"),
+            json!({"id": "n-1", "name": "old", "vlanId": 50, "zoneId": "id-iot"}),
+        );
+        let text = render(&p, &priors, &names(), Style::PLAIN);
+        assert!(text.contains("  # Network/old will be destroyed\n  - resource \"Network\" \"old\" {"), "{text}");
+        assert!(text.contains("- vlanId = 50 -> null\n"), "{text}");
+        assert!(text.contains("- zoneId = \"iot\" -> null\n"), "{text}");
+        assert!(
+            text.contains("  - destroy\n") && text.contains("Plan: 0 to add, 0 to change, 1 to destroy."),
+            "{text}"
+        );
     }
 
     #[test]
@@ -439,18 +525,23 @@ Plan: 1 to add, 2 to change, 0 to destroy.
             message: "Move your device first.".into(),
         });
         p.warnings.push("careful".into());
-        let text = plan(&p, &Befores::new(), Style::PLAIN);
+        let text = render(&p, &Befores::new(), &names(), Style::PLAIN);
         assert!(text.contains("none of these actions will run"), "{text}");
         assert!(!text.contains("will perform the following actions"), "{text}");
         assert!(text.contains("Plan blocked: 1 to add, 2 to change, 0 to destroy."), "{text}");
-        assert!(text.contains("╷\n│ Error: Refused by guard wifi-in-use\n│\n│   with WifiBroadcast/x\n│\n│ Move your device first.\n╵\n"), "{text}");
+        assert!(
+            text.contains(
+                "╷\n│ Error: Refused by guard wifi-in-use\n│\n│   with WifiBroadcast/x\n│\n│ Move your device first.\n╵\n"
+            ),
+            "{text}"
+        );
         assert!(text.contains("│ Warning: careful"), "{text}");
     }
 
     #[test]
     fn no_changes_shows_zero_totals() {
         let p = Plan { version: "11.1.61".into(), site: "default".into(), ..Default::default() };
-        let text = plan(&p, &Befores::new(), Style::PLAIN);
+        let text = render(&p, &Befores::new(), &names(), Style::PLAIN);
         assert!(
             text.contains(
                 "No changes. The console matches the declared state.\n\nPlan: 0 to add, 0 to change, 0 to destroy.\n"
@@ -460,8 +551,12 @@ Plan: 1 to add, 2 to change, 0 to destroy.
     }
 
     #[test]
-    fn color_is_off_for_a_pipe_the_flag_and_nothing_else_is_forced() {
-        assert!(!color_enabled(false, false));
-        assert!(!color_enabled(true, true));
+    fn color_needs_a_terminal_and_none_of_the_opt_outs() {
+        assert!(color_enabled(true, false, None, Some("xterm-256color")));
+        assert!(!color_enabled(false, false, None, Some("xterm")), "a pipe");
+        assert!(!color_enabled(true, true, None, Some("xterm")), "--no-color");
+        assert!(!color_enabled(true, false, Some("1"), Some("xterm")), "NO_COLOR set");
+        assert!(color_enabled(true, false, Some(""), Some("xterm")), "an empty NO_COLOR does not count");
+        assert!(!color_enabled(true, false, None, Some("dumb")), "TERM=dumb");
     }
 }

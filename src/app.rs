@@ -231,14 +231,21 @@ fn plan_exit(p: &Plan) -> i32 {
 }
 
 fn out_style(o: &Opts) -> Style {
-    Style { color: render::color_enabled(std::io::stdout().is_terminal(), o.no_color) }
+    let no_color = std::env::var("NO_COLOR").ok();
+    let term = std::env::var("TERM").ok();
+    Style {
+        color: render::color_enabled(std::io::stdout().is_terminal(), o.no_color, no_color.as_deref(), term.as_deref()),
+    }
 }
 
-fn print_plan(p: &Plan, live: &Live, o: &Opts) {
+fn print_plan(p: &Plan, cfg: &Config, live: &Live, o: &Opts) {
     if o.json {
         println!("{}", serde_json::to_string_pretty(p).unwrap_or_default());
     } else {
-        print!("{}", render::plan(p, &befores_for(p, live), out_style(o)));
+        let names =
+            live_ids(live).into_iter().filter_map(|(k, id)| Some((id, k.split_once(':')?.1.to_string()))).collect();
+        let ctx = render::Context { cfg, priors: &befores_for(p, live), names: &names };
+        print!("{}", render::plan(p, &ctx, out_style(o)));
     }
 }
 
@@ -254,29 +261,28 @@ fn cmd_plan(o: &Opts) -> Result<i32, Fail> {
     warn_interrupted(&d);
     let t = transport(&cfg, &d)?;
     let (live, plan) = plan_now(&cfg, &d, &t)?;
-    print_plan(&plan, &live, o);
+    print_plan(&plan, &cfg, &live, o);
     Ok(plan_exit(&plan))
 }
 
-fn confirm_prompt(question: &str) -> bool {
+/// Asks at a terminal and accepts only `yes`. A non-terminal stdin never approves, so a script cannot
+/// apply or roll back by accident.
+fn ask(prompt: &str) -> bool {
     if !std::io::stdin().is_terminal() {
         return false;
     }
-    print!("{question} Type yes to continue: ");
+    print!("{prompt}");
     let _ = std::io::stdout().flush();
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line).is_ok() && line.trim() == "yes"
 }
 
-/// Terraform's wording. A non-terminal stdin never approves, so a script cannot apply by accident.
+fn confirm_prompt(question: &str) -> bool {
+    ask(&format!("{question} Type yes to continue: "))
+}
+
 fn apply_prompt() -> bool {
-    if !std::io::stdin().is_terminal() {
-        return false;
-    }
-    print!("\nDo you want to perform these actions?\n  Only 'yes' will be accepted to approve.\n\n  Enter a value: ");
-    let _ = std::io::stdout().flush();
-    let mut line = String::new();
-    std::io::stdin().lock().read_line(&mut line).is_ok() && line.trim() == "yes"
+    ask("\nDo you want to perform these actions?\n  Only 'yes' will be accepted to approve.\n\n  Enter a value: ")
 }
 
 fn befores_for(plan: &Plan, live: &Live) -> Befores {
@@ -302,7 +308,7 @@ fn cmd_apply(o: &Opts) -> Result<i32, Fail> {
     let t = transport(&cfg, &d)?;
     warn_interrupted(&d);
     let (first_live, plan) = plan_now(&cfg, &d, &t)?;
-    print_plan(&plan, &first_live, o);
+    print_plan(&plan, &cfg, &first_live, o);
     let style = out_style(o);
     if !plan.refusals.is_empty() {
         eprintln!("apply refused: nothing was changed.");

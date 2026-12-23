@@ -101,7 +101,7 @@ Every kind except `Console` accepts `ensure: present` (default) or `ensure: abse
 **Secrets never go in the YAML.** A key named `password`, `passphrase`, `psk`, `apiKey` or `token` makes
 `validate` fail. Put each WiFi password in `/data/udm-reconciler/secrets/<name>` (the resource name, or the
 file named by `passwordFile`), mode 600, 8–63 characters. The plan reports a changed password as
-*changed (value not shown)*.
+`(sensitive value)` and never prints it.
 
 A WiFi name containing `CHANGE-ME` is a placeholder; the program refuses it until you rename it.
 
@@ -140,8 +140,8 @@ Plan: 23 to add, 1 to change, 0 to destroy.
 ```
 
 Every step counts once; a policy reorder (`PolicyOrder`) counts as a change. A new object lists the fields the
-file declares, plus the settings the program fills in, under their API paths. An update lists only what
-changes, and a delete lists what it removes with `-> null`. Passwords are never shown (`(sensitive value)`).
+file declares, under the YAML names you wrote (`dhcp.start`, `to.ports`). An update lists only what
+changes, under the console's field names, with known ids shown as object names, and a delete lists what it removes with `-> null`. Passwords are never shown (`(sensitive value)`).
 Warnings and guard refusals appear in boxes after the totals; a refused plan reads `Plan blocked:` and its
 actions will not run. With nothing to do it prints `No changes.` and zero totals.
 

@@ -177,6 +177,8 @@ fn default_protocol() -> Protocol {
 pub struct Named<T> {
     pub name: String,
     pub spec: T,
+    /// The document's spec as written, so a plan can show a new object under the YAML names the person typed.
+    pub declared: serde_json::Value,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -271,6 +273,7 @@ pub fn load(text: &str) -> Result<Config, Vec<String>> {
         let kind = doc.kind.clone().unwrap_or_default();
         let name = doc.metadata.and_then(|m| m.name).unwrap_or_default();
         let label = format!("{kind}/{name}");
+        let declared = doc.spec.as_ref().and_then(|v| serde_json::to_value(v).ok()).unwrap_or_default();
         if doc.api_version.as_deref() != Some(API_VERSION) {
             errors.push(format!("{label}: apiVersion must be {API_VERSION}"));
             continue;
@@ -296,22 +299,22 @@ pub fn load(text: &str) -> Result<Config, Vec<String>> {
             }
             "Network" => {
                 if let Some(s) = parse_spec(&label, doc.spec, &mut errors) {
-                    cfg.networks.push(Named { name, spec: s });
+                    cfg.networks.push(Named { name, spec: s, declared });
                 }
             }
             "WifiBroadcast" => {
                 if let Some(s) = parse_spec(&label, doc.spec, &mut errors) {
-                    cfg.wifi.push(Named { name, spec: s });
+                    cfg.wifi.push(Named { name, spec: s, declared });
                 }
             }
             "FirewallZone" => {
                 if let Some(s) = parse_spec(&label, doc.spec, &mut errors) {
-                    cfg.zones.push(Named { name, spec: s });
+                    cfg.zones.push(Named { name, spec: s, declared });
                 }
             }
             "FirewallPolicy" => {
                 if let Some(s) = parse_spec(&label, doc.spec, &mut errors) {
-                    cfg.policies.push(Named { name, spec: s });
+                    cfg.policies.push(Named { name, spec: s, declared });
                 }
             }
             other => errors.push(format!("{label}: unknown kind {other:?}")),
