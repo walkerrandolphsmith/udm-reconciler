@@ -1146,12 +1146,11 @@ fn a_destroy_plan_shows_what_goes_and_counts_it_as_a_destroy() {
     assert!(out.contains("# FirewallPolicy/lab-to-internet will be destroyed"), "{out}");
     assert!(squash(&out).contains("- name = \"lab-to-internet\" -> null"), "{out}");
     assert!(out.contains("Plan: 0 to add, 0 to change, 1 to destroy."), "{out}");
-    assert!(
-        !out.contains(&h.standin.with(|s| {
-            s.policies.iter().find(|p| p["name"] == "lab-to-internet").unwrap()["id"].as_str().unwrap().to_string()
-        })),
-        "no raw ids: {out}"
-    );
+    // The policy's zone ids come back as the zone names, through the id-to-name map print_plan builds.
+    let lab_zone =
+        h.standin.with(|s| s.zones.iter().find(|z| z["name"] == "lab").unwrap()["id"].as_str().unwrap().to_string());
+    assert!(squash(&out).contains("- source.zoneId = \"lab\" -> null"), "{out}");
+    assert!(!out.contains(&lab_zone), "no raw zone id: {out}");
 }
 
 #[test]
