@@ -528,40 +528,6 @@ fn diff_against(want: &Value, have: &Value, ids: &Ids) -> Vec<String> {
     out
 }
 
-pub fn render(plan: &Plan) -> String {
-    let mut out = String::new();
-    let c = |op| plan.steps.iter().filter(|s| s.op == op && s.kind != Kind::Ordering).count();
-    out += &format!(
-        "Plan for site {} (UniFi Network {}): {} to create, {} to update, {} to delete\n",
-        plan.site,
-        plan.version,
-        c(Op::Create),
-        c(Op::Update),
-        c(Op::Delete)
-    );
-    for st in &plan.steps {
-        let mark = match st.op {
-            Op::Create => "+",
-            Op::Update => "~",
-            Op::Delete => "-",
-        };
-        out += &format!("{mark} {}/{}\n", st.kind.label(), st.name);
-        for l in &st.changes {
-            out += &format!("    {l}\n");
-        }
-    }
-    for w in &plan.warnings {
-        out += &format!("warning: {w}\n");
-    }
-    for r in &plan.refusals {
-        out += &format!("REFUSED [{}] {}: {}\n", r.guard, r.subject, r.message);
-    }
-    if plan.steps.is_empty() && plan.refusals.is_empty() {
-        out += "Nothing to do: the console matches the declared state.\n";
-    }
-    out
-}
-
 pub fn digest(plan: &Plan) -> String {
     sha256_hex(serde_json::to_string(plan).unwrap_or_default().as_bytes())
 }

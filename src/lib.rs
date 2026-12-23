@@ -7,5 +7,6 @@ pub mod exec;
 pub mod guards;
 pub mod live;
 pub mod plan;
+pub mod render;
 pub mod store;
 pub mod util;
