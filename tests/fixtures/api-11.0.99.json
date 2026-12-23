@@ -1,0 +1,4210 @@
+{
+ "bodies": {
+  "network": {
+   "$ref": "#/components/schemas/Create or update Network"
+  },
+  "ordering": {
+   "$ref": "#/components/schemas/IntegrationFirewallPolicyOrderingDto"
+  },
+  "policy": {
+   "$ref": "#/components/schemas/Create or update firewall policy"
+  },
+  "wifi": {
+   "$ref": "#/components/schemas/Wifi broadcast create or update"
+  },
+  "zone": {
+   "$ref": "#/components/schemas/Create or update firewall zone"
+  }
+ },
+ "schemas": {
+  "Blackout schedule configuration per day": {
+   "discriminator": {
+    "mapping": {
+     "ALL_DAY": "#/components/schemas/IntegrationWifiBlackoutScheduleConfigurationPerAllDayDto",
+     "TIME_RANGE": "#/components/schemas/IntegrationWifiBlackoutScheduleConfigurationPerDayWithTimeRangeDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "day": {
+     "enum": [
+      "SUN",
+      "MON",
+      "TUE",
+      "WED",
+      "THU",
+      "FRI",
+      "SAT"
+     ],
+     "type": "string"
+    },
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "day",
+    "type"
+   ],
+   "type": "object"
+  },
+  "Broadcasting device filter": {
+   "discriminator": {
+    "mapping": {
+     "DEVICES": "#/components/schemas/IntegrationWifiDevicesFilterDto",
+     "DEVICE_TAGS": "#/components/schemas/IntegrationWifiDeviceTagsFilterDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "Create or update Network": {
+   "discriminator": {
+    "mapping": {
+     "GATEWAY": "#/components/schemas/IntegrationGatewayManagedNetworkCreateUpdateDto",
+     "SWITCH": "#/components/schemas/IntegrationSwitchManagedNetworkCreateUpdateDto",
+     "UNMANAGED": "#/components/schemas/IntegrationUnmanagedNetworkCreateUpdateDto"
+    },
+    "propertyName": "management"
+   },
+   "properties": {
+    "dhcpGuarding": {
+     "$ref": "#/components/schemas/Network DHCP Guarding"
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "management": {
+     "type": "string"
+    },
+    "name": {
+     "type": "string"
+    },
+    "vlanId": {
+     "format": "int32",
+     "maximum": 4009,
+     "minimum": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "enabled",
+    "management",
+    "name",
+    "vlanId"
+   ],
+   "type": "object"
+  },
+  "Create or update firewall policy": {
+   "properties": {
+    "action": {
+     "$ref": "#/components/schemas/Firewall policy action"
+    },
+    "connectionStateFilter": {
+     "items": {
+      "enum": [
+       "NEW",
+       "INVALID",
+       "ESTABLISHED",
+       "RELATED"
+      ],
+      "type": "string"
+     },
+     "maxItems": 2147483647,
+     "minItems": 1,
+     "type": "array",
+     "uniqueItems": true
+    },
+    "destination": {
+     "$ref": "#/components/schemas/Firewall policy destination"
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "ipProtocolScope": {
+     "$ref": "#/components/schemas/Firewall policy IP protocol scope"
+    },
+    "ipsecFilter": {
+     "enum": [
+      "MATCH_ENCRYPTED",
+      "MATCH_NOT_ENCRYPTED"
+     ],
+     "type": "string"
+    },
+    "loggingEnabled": {
+     "type": "boolean"
+    },
+    "name": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "reportFlowEnabled": {
+     "type": "boolean"
+    },
+    "schedule": {
+     "$ref": "#/components/schemas/Firewall schedule"
+    },
+    "source": {
+     "$ref": "#/components/schemas/Firewall policy source"
+    }
+   },
+   "required": [
+    "action",
+    "destination",
+    "enabled",
+    "ipProtocolScope",
+    "loggingEnabled",
+    "name",
+    "source"
+   ],
+   "type": "object"
+  },
+  "Create or update firewall zone": {
+   "properties": {
+    "name": {
+     "type": "string"
+    },
+    "networkIds": {
+     "items": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "minItems": 0,
+     "type": "array"
+    }
+   },
+   "required": [
+    "name",
+    "networkIds"
+   ],
+   "type": "object"
+  },
+  "DHCP Configuration for IPv6 Network": {
+   "properties": {
+    "ipAddressSuffixRange": {
+     "$ref": "#/components/schemas/IntegrationIpv6AddressSuffixRangeSelectorDto"
+    },
+    "leaseTimeSeconds": {
+     "format": "int32",
+     "maximum": 31536000,
+     "minimum": 0,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "ipAddressSuffixRange",
+    "leaseTimeSeconds"
+   ],
+   "type": "object"
+  },
+  "DNS assistance configuration": {
+   "discriminator": {
+    "mapping": {
+     "AUTO": "#/components/schemas/IntegrationWifiDnsAssistanceAutoConfigurationDto",
+     "MANUAL": "#/components/schemas/IntegrationWifiDnsAssistanceManualConfigurationDto"
+    },
+    "propertyName": "mode"
+   },
+   "properties": {
+    "mode": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "mode"
+   ]
+  },
+  "Firewall policy IP address filter": {
+   "discriminator": {
+    "mapping": {
+     "IP_ADDRESSES": "#/components/schemas/IntegrationFirewallPolicySpecificIpAddressFilterDto",
+     "TRAFFIC_MATCHING_LIST": "#/components/schemas/IntegrationFirewallPolicyIpAddressTrafficMatchingListFilterDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "matchOpposite": {
+     "type": "boolean"
+    },
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "matchOpposite",
+    "type"
+   ],
+   "type": "object"
+  },
+  "Firewall policy IP protocol scope": {
+   "discriminator": {
+    "mapping": {
+     "IPV4": "#/components/schemas/IntegrationFirewallPolicyIpv4ProtocolScopeDto",
+     "IPV4_AND_IPV6": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6ProtocolScopeDto",
+     "IPV6": "#/components/schemas/IntegrationFirewallPolicyIpv6ProtocolScopeDto"
+    },
+    "propertyName": "ipVersion"
+   },
+   "properties": {
+    "ipVersion": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "ipVersion"
+   ]
+  },
+  "Firewall policy IPv4 and IPv6 named protocol": {
+   "discriminator": {
+    "mapping": {
+     "AH": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "DCCP": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "EIGRP": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "ESP": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "GRE": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "IPCOMP": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "ISIS": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "L2TP": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "MANET": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "MOBILITY_HEADER": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "MPLS_IN_IP": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "OSPF": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "PIM": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "RSVP": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "SCTP": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "SHIM6": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "TCP": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "UDP": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto",
+     "VRRP": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto"
+    },
+    "propertyName": "name"
+   },
+   "properties": {
+    "name": {
+     "enum": [
+      "ah",
+      "ax.25",
+      "dccp",
+      "ddp",
+      "egp",
+      "eigrp",
+      "encap",
+      "esp",
+      "etherip",
+      "fc",
+      "ggp",
+      "gre",
+      "hip",
+      "hmp",
+      "icmp",
+      "icmpv6",
+      "idpr-cmtp",
+      "idrp",
+      "igmp",
+      "igp",
+      "ip",
+      "ipcomp",
+      "ipencap",
+      "ipip",
+      "ipv6",
+      "ipv6-frag",
+      "ipv6-nonxt",
+      "ipv6-opts",
+      "ipv6-route",
+      "isis",
+      "iso-tp4",
+      "l2tp",
+      "manet",
+      "mobility-header",
+      "mpls-in-ip",
+      "ospf",
+      "pim",
+      "pup",
+      "rdp",
+      "rohc",
+      "rspf",
+      "rsvp",
+      "sctp",
+      "shim6",
+      "skip",
+      "st",
+      "tcp",
+      "tcp_udp",
+      "udp",
+      "udplite",
+      "vmtp",
+      "vrrp",
+      "wesp",
+      "xns-idp",
+      "xtp"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "type": "object"
+  },
+  "Firewall policy IPv4 and IPv6 protocol": {
+   "discriminator": {
+    "mapping": {
+     "NAMED_PROTOCOL": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolFilterDto",
+     "PRESET": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6ProtocolPresetFilterDto",
+     "PROTOCOL_NUMBER": "#/components/schemas/Firewall policy IPv4 and IPv6 protocol number"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "Firewall policy IPv4 and IPv6 protocol number": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv4 and IPv6 protocol"
+    },
+    {
+     "properties": {
+      "matchOpposite": {
+       "type": "boolean"
+      },
+      "protocolNumber": {
+       "format": "int32",
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "matchOpposite",
+    "protocolNumber"
+   ]
+  },
+  "Firewall policy IPv4 and IPv6 protocol preset": {
+   "discriminator": {
+    "mapping": {
+     "TCP_UDP": "#/components/schemas/IntegrationFirewallPolicyIpv4AndIpv6ProtocolPresetTcpUdpDto"
+    },
+    "propertyName": "name"
+   },
+   "properties": {
+    "name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ]
+  },
+  "Firewall policy IPv4 named protocol": {
+   "discriminator": {
+    "mapping": {
+     "AH": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "AX_25": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "DCCP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "DDP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "EGP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "EIGRP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "ENCAP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "ESP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "ETHERIP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "FC": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "GGP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "GRE": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "HIP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "HMP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "ICMP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolIcmpDto",
+     "IDPR_CMTP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "IDRP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "IGMP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "IGP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "IP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "IPCOMP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "IPENCAP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "IPIP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "ISIS": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "ISO_TP4": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "L2TP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "MANET": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "MOBILITY_HEADER": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "MPLS_IN_IP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "OSPF": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "PIM": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "PUP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "RDP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "ROHC": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "RSPF": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "RSVP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "SCTP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "SHIM6": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "SKIP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "ST": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "TCP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "UDP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "UDPLITE": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "VMTP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "VRRP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "WESP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "XNS_IDP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto",
+     "XTP": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto"
+    },
+    "propertyName": "name"
+   },
+   "properties": {
+    "name": {
+     "enum": [
+      "ah",
+      "ax.25",
+      "dccp",
+      "ddp",
+      "egp",
+      "eigrp",
+      "encap",
+      "esp",
+      "etherip",
+      "fc",
+      "ggp",
+      "gre",
+      "hip",
+      "hmp",
+      "icmp",
+      "icmpv6",
+      "idpr-cmtp",
+      "idrp",
+      "igmp",
+      "igp",
+      "ip",
+      "ipcomp",
+      "ipencap",
+      "ipip",
+      "ipv6",
+      "ipv6-frag",
+      "ipv6-nonxt",
+      "ipv6-opts",
+      "ipv6-route",
+      "isis",
+      "iso-tp4",
+      "l2tp",
+      "manet",
+      "mobility-header",
+      "mpls-in-ip",
+      "ospf",
+      "pim",
+      "pup",
+      "rdp",
+      "rohc",
+      "rspf",
+      "rsvp",
+      "sctp",
+      "shim6",
+      "skip",
+      "st",
+      "tcp",
+      "tcp_udp",
+      "udp",
+      "udplite",
+      "vmtp",
+      "vrrp",
+      "wesp",
+      "xns-idp",
+      "xtp"
+     ],
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "Firewall policy IPv4 protocol": {
+   "discriminator": {
+    "mapping": {
+     "NAMED_PROTOCOL": "#/components/schemas/IntegrationFirewallPolicyIpv4NamedProtocolFilterDto",
+     "PRESET": "#/components/schemas/IntegrationFirewallPolicyIpv4ProtocolPresetFilterDto",
+     "PROTOCOL_NUMBER": "#/components/schemas/Firewall policy IPv4 protocol number"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "Firewall policy IPv4 protocol number": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv6 protocol"
+    },
+    {
+     "properties": {
+      "matchOpposite": {
+       "type": "boolean"
+      },
+      "protocolNumber": {
+       "format": "int32",
+       "maximum": 255,
+       "minimum": 0,
+       "type": "integer"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "matchOpposite",
+    "protocolNumber"
+   ]
+  },
+  "Firewall policy IPv4 protocol preset": {
+   "discriminator": {
+    "mapping": {
+     "TCP_UDP": "#/components/schemas/IntegrationFirewallPolicyIpv4ProtocolPresetTcpUdpDto"
+    },
+    "propertyName": "name"
+   },
+   "properties": {
+    "name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ]
+  },
+  "Firewall policy IPv6 interface identifier filter": {
+   "properties": {
+    "ipv6Iid": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "matchOpposite": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "ipv6Iid",
+    "matchOpposite"
+   ],
+   "type": "object"
+  },
+  "Firewall policy IPv6 named protocol": {
+   "discriminator": {
+    "mapping": {
+     "AH": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "DCCP": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "EIGRP": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "ESP": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "GRE": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "ICMPV6": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolIcmpv6Dto",
+     "IPCOMP": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "IPV6": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "IPV6_FRAG": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "IPV6_NONXT": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "IPV6_OPTS": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "IPV6_ROUTE": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "ISIS": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "L2TP": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "MANET": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "MOBILITY_HEADER": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "MPLS_IN_IP": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "OSPF": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "PIM": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "RSVP": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "SCTP": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "SHIM6": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "TCP": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "UDP": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto",
+     "VRRP": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto"
+    },
+    "propertyName": "name"
+   },
+   "properties": {
+    "name": {
+     "enum": [
+      "ah",
+      "ax.25",
+      "dccp",
+      "ddp",
+      "egp",
+      "eigrp",
+      "encap",
+      "esp",
+      "etherip",
+      "fc",
+      "ggp",
+      "gre",
+      "hip",
+      "hmp",
+      "icmp",
+      "icmpv6",
+      "idpr-cmtp",
+      "idrp",
+      "igmp",
+      "igp",
+      "ip",
+      "ipcomp",
+      "ipencap",
+      "ipip",
+      "ipv6",
+      "ipv6-frag",
+      "ipv6-nonxt",
+      "ipv6-opts",
+      "ipv6-route",
+      "isis",
+      "iso-tp4",
+      "l2tp",
+      "manet",
+      "mobility-header",
+      "mpls-in-ip",
+      "ospf",
+      "pim",
+      "pup",
+      "rdp",
+      "rohc",
+      "rspf",
+      "rsvp",
+      "sctp",
+      "shim6",
+      "skip",
+      "st",
+      "tcp",
+      "tcp_udp",
+      "udp",
+      "udplite",
+      "vmtp",
+      "vrrp",
+      "wesp",
+      "xns-idp",
+      "xtp"
+     ],
+     "type": "string"
+    }
+   },
+   "type": "object"
+  },
+  "Firewall policy IPv6 protocol": {
+   "discriminator": {
+    "mapping": {
+     "NAMED_PROTOCOL": "#/components/schemas/IntegrationFirewallPolicyIpv6NamedProtocolFilterDto",
+     "PRESET": "#/components/schemas/IntegrationFirewallPolicyIpv6ProtocolPresetFilterDto",
+     "PROTOCOL_NUMBER": "#/components/schemas/Firewall policy IPv4 protocol number"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "Firewall policy IPv6 protocol preset": {
+   "discriminator": {
+    "mapping": {
+     "TCP_UDP": "#/components/schemas/IntegrationFirewallPolicyIpv6ProtocolPresetTcpUdpDto"
+    },
+    "propertyName": "name"
+   },
+   "properties": {
+    "name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ]
+  },
+  "Firewall policy MAC address filter": {
+   "properties": {
+    "macAddresses": {
+     "items": {
+      "type": "string"
+     },
+     "minItems": 1,
+     "type": "array",
+     "uniqueItems": true
+    }
+   },
+   "required": [
+    "macAddresses"
+   ],
+   "type": "object"
+  },
+  "Firewall policy VPN server filter": {
+   "properties": {
+    "matchOpposite": {
+     "type": "boolean"
+    },
+    "vpnServerIds": {
+     "items": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "minItems": 1,
+     "type": "array",
+     "uniqueItems": true
+    }
+   },
+   "required": [
+    "matchOpposite",
+    "vpnServerIds"
+   ],
+   "type": "object"
+  },
+  "Firewall policy action": {
+   "discriminator": {
+    "mapping": {
+     "ALLOW": "#/components/schemas/IntegrationFirewallPolicyActionAllowDto",
+     "BLOCK": "#/components/schemas/IntegrationFirewallPolicyActionBlockDto",
+     "REJECT": "#/components/schemas/IntegrationFirewallPolicyActionRejectDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "Firewall policy application category filter": {
+   "properties": {
+    "applicationCategoryIds": {
+     "items": {
+      "format": "int32",
+      "type": "integer"
+     },
+     "minItems": 1,
+     "type": "array",
+     "uniqueItems": true
+    }
+   },
+   "required": [
+    "applicationCategoryIds"
+   ],
+   "type": "object"
+  },
+  "Firewall policy application filter": {
+   "properties": {
+    "applicationIds": {
+     "items": {
+      "format": "int32",
+      "type": "integer"
+     },
+     "maxItems": 100,
+     "minItems": 1,
+     "type": "array",
+     "uniqueItems": true
+    }
+   },
+   "required": [
+    "applicationIds"
+   ],
+   "type": "object"
+  },
+  "Firewall policy destination": {
+   "properties": {
+    "trafficFilter": {
+     "$ref": "#/components/schemas/Firewall policy destination traffic filter"
+    },
+    "zoneId": {
+     "format": "uuid",
+     "type": "string"
+    }
+   },
+   "required": [
+    "zoneId"
+   ],
+   "type": "object"
+  },
+  "Firewall policy destination traffic filter": {
+   "discriminator": {
+    "mapping": {
+     "APPLICATION": "#/components/schemas/IntegrationFirewallPolicyDestinationApplicationFilterDto",
+     "APPLICATION_CATEGORY": "#/components/schemas/IntegrationFirewallPolicyDestinationApplicationCategoryFilterDto",
+     "DOMAIN": "#/components/schemas/IntegrationFirewallPolicyDestinationDomainFilterDto",
+     "IPV6_IID": "#/components/schemas/IntegrationFirewallPolicyDestinationIpv6IidFilterDto",
+     "IP_ADDRESS": "#/components/schemas/IntegrationFirewallPolicyDestinationIpAddressFilterDto",
+     "NETWORK": "#/components/schemas/IntegrationFirewallPolicyDestinationNetworkFilterDto",
+     "PORT": "#/components/schemas/IntegrationFirewallPolicyDestinationPortFilterDto",
+     "REGION": "#/components/schemas/IntegrationFirewallPolicyDestinationRegionFilterDto",
+     "SITE_TO_SITE_VPN_TUNNEL": "#/components/schemas/IntegrationFirewallPolicyDestinationSiteToSiteVpnTunnelFilterDto",
+     "VPN_SERVER": "#/components/schemas/IntegrationFirewallPolicyDestinationVpnServerFilterDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "Firewall policy domain filter": {
+   "discriminator": {
+    "mapping": {
+     "DOMAINS": "#/components/schemas/IntegrationFirewallPolicySpecificDomainFilterDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "Firewall policy network filter": {
+   "properties": {
+    "matchOpposite": {
+     "type": "boolean"
+    },
+    "networkIds": {
+     "items": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "minItems": 1,
+     "type": "array",
+     "uniqueItems": true
+    }
+   },
+   "required": [
+    "matchOpposite",
+    "networkIds"
+   ],
+   "type": "object"
+  },
+  "Firewall policy port filter": {
+   "discriminator": {
+    "mapping": {
+     "PORTS": "#/components/schemas/IntegrationFirewallPolicyPortValueFilterDto",
+     "TRAFFIC_MATCHING_LIST": "#/components/schemas/IntegrationFirewallPolicyPortReferenceFilterDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "matchOpposite": {
+     "type": "boolean"
+    },
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "matchOpposite",
+    "type"
+   ],
+   "type": "object"
+  },
+  "Firewall policy region filter": {
+   "properties": {
+    "regions": {
+     "items": {
+      "enum": [
+       "AD",
+       "AE",
+       "AF",
+       "AG",
+       "AI",
+       "AL",
+       "AM",
+       "AO",
+       "AQ",
+       "AR",
+       "AS",
+       "AT",
+       "AU",
+       "AW",
+       "AX",
+       "AZ",
+       "BA",
+       "BB",
+       "BD",
+       "BE",
+       "BF",
+       "BG",
+       "BH",
+       "BI",
+       "BJ",
+       "BL",
+       "BM",
+       "BN",
+       "BO",
+       "BQ",
+       "BR",
+       "BS",
+       "BT",
+       "BW",
+       "BY",
+       "BZ",
+       "CA",
+       "CC",
+       "CD",
+       "CF",
+       "CG",
+       "CH",
+       "CI",
+       "CK",
+       "CL",
+       "CM",
+       "CN",
+       "CO",
+       "CR",
+       "CU",
+       "CV",
+       "CW",
+       "CX",
+       "CY",
+       "CZ",
+       "DE",
+       "DJ",
+       "DK",
+       "DM",
+       "DO",
+       "DZ",
+       "EC",
+       "EE",
+       "EG",
+       "EH",
+       "ER",
+       "ES",
+       "ET",
+       "FI",
+       "FJ",
+       "FK",
+       "FM",
+       "FO",
+       "FR",
+       "GA",
+       "GB",
+       "GD",
+       "GE",
+       "GF",
+       "GG",
+       "GH",
+       "GI",
+       "GL",
+       "GM",
+       "GN",
+       "GP",
+       "GQ",
+       "GR",
+       "GS",
+       "GT",
+       "GU",
+       "GW",
+       "GY",
+       "HK",
+       "HN",
+       "HR",
+       "HT",
+       "HU",
+       "ID",
+       "IE",
+       "IL",
+       "IM",
+       "IN",
+       "IO",
+       "IQ",
+       "IR",
+       "IS",
+       "IT",
+       "JE",
+       "JM",
+       "JO",
+       "JP",
+       "KE",
+       "KG",
+       "KH",
+       "KI",
+       "KM",
+       "KN",
+       "KP",
+       "KR",
+       "KW",
+       "KY",
+       "KZ",
+       "LA",
+       "LB",
+       "LC",
+       "LI",
+       "LK",
+       "LR",
+       "LS",
+       "LT",
+       "LU",
+       "LV",
+       "LY",
+       "MA",
+       "MC",
+       "MD",
+       "ME",
+       "MF",
+       "MG",
+       "MH",
+       "MK",
+       "ML",
+       "MM",
+       "MN",
+       "MO",
+       "MP",
+       "MQ",
+       "MR",
+       "MS",
+       "MT",
+       "MU",
+       "MV",
+       "MW",
+       "MX",
+       "MY",
+       "MZ",
+       "NA",
+       "NC",
+       "NE",
+       "NF",
+       "NG",
+       "NI",
+       "NL",
+       "NO",
+       "NP",
+       "NR",
+       "NU",
+       "NZ",
+       "OM",
+       "PA",
+       "PE",
+       "PF",
+       "PG",
+       "PH",
+       "PK",
+       "PL",
+       "PM",
+       "PN",
+       "PR",
+       "PS",
+       "PT",
+       "PW",
+       "PY",
+       "QA",
+       "RE",
+       "RO",
+       "RS",
+       "RU",
+       "RW",
+       "SA",
+       "SB",
+       "SC",
+       "SD",
+       "SE",
+       "SG",
+       "SH",
+       "SI",
+       "SJ",
+       "SK",
+       "SL",
+       "SM",
+       "SN",
+       "SO",
+       "SR",
+       "SS",
+       "ST",
+       "SV",
+       "SX",
+       "SY",
+       "SZ",
+       "TC",
+       "TD",
+       "TF",
+       "TG",
+       "TH",
+       "TJ",
+       "TK",
+       "TL",
+       "TM",
+       "TN",
+       "TO",
+       "TR",
+       "TT",
+       "TV",
+       "TW",
+       "TZ",
+       "UA",
+       "UG",
+       "UM",
+       "US",
+       "UY",
+       "UZ",
+       "VA",
+       "VC",
+       "VE",
+       "VG",
+       "VI",
+       "VN",
+       "VU",
+       "WF",
+       "WS",
+       "XK",
+       "YE",
+       "YT",
+       "ZA",
+       "ZM",
+       "ZW"
+      ],
+      "type": "string"
+     },
+     "minItems": 1,
+     "type": "array",
+     "uniqueItems": true
+    }
+   },
+   "required": [
+    "regions"
+   ],
+   "type": "object"
+  },
+  "Firewall policy site-to-site VPN tunnel filter": {
+   "properties": {
+    "siteToSiteVpnTunnelId": {
+     "format": "uuid",
+     "type": "string"
+    }
+   },
+   "required": [
+    "siteToSiteVpnTunnelId"
+   ],
+   "type": "object"
+  },
+  "Firewall policy source": {
+   "properties": {
+    "trafficFilter": {
+     "$ref": "#/components/schemas/Firewall policy source traffic filter"
+    },
+    "zoneId": {
+     "format": "uuid",
+     "type": "string"
+    }
+   },
+   "required": [
+    "zoneId"
+   ],
+   "type": "object"
+  },
+  "Firewall policy source traffic filter": {
+   "discriminator": {
+    "mapping": {
+     "IPV6_IID": "#/components/schemas/IntegrationFirewallPolicySourceIpv6IidFilterDto",
+     "IP_ADDRESS": "#/components/schemas/IntegrationFirewallPolicySourceIpAddressFilterDto",
+     "MAC_ADDRESS": "#/components/schemas/IntegrationFirewallPolicySourceMacAddressFilterDto",
+     "NETWORK": "#/components/schemas/IntegrationFirewallPolicySourceNetworkFilterDto",
+     "PORT": "#/components/schemas/IntegrationFirewallPolicySourcePortFilterDto",
+     "REGION": "#/components/schemas/IntegrationFirewallPolicySourceRegionFilterDto",
+     "SITE_TO_SITE_VPN_TUNNEL": "#/components/schemas/IntegrationFirewallPolicySourceSiteToSiteVpnTunnelFilterDto",
+     "VPN_SERVER": "#/components/schemas/IntegrationFirewallPolicySourceVpnServerFilterDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "Firewall schedule": {
+   "discriminator": {
+    "mapping": {
+     "CUSTOM": "#/components/schemas/IntegrationFirewallScheduleCustomDto",
+     "EVERY_DAY": "#/components/schemas/IntegrationFirewallScheduleEveryDayDto",
+     "EVERY_WEEK": "#/components/schemas/IntegrationFirewallScheduleEveryWeekDto",
+     "ONE_TIME_ONLY": "#/components/schemas/IntegrationFirewallScheduleOneTimeOnlyDto"
+    },
+    "propertyName": "mode"
+   },
+   "properties": {
+    "mode": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "mode"
+   ]
+  },
+  "Firewall schedule time": {
+   "properties": {
+    "startTime": {
+     "type": "string"
+    },
+    "stopTime": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "startTime",
+    "stopTime"
+   ],
+   "type": "object"
+  },
+  "Gateway Managed IPv4 Configuration": {
+   "properties": {
+    "additionalHostIpSubnets": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 64,
+     "minItems": 1,
+     "type": "array"
+    },
+    "autoScaleEnabled": {
+     "type": "boolean"
+    },
+    "dhcpConfiguration": {
+     "$ref": "#/components/schemas/Gateway Managed IPv4 DHCP Configuration"
+    },
+    "hostIpAddress": {
+     "type": "string"
+    },
+    "natOutboundIpAddressConfiguration": {
+     "items": {
+      "$ref": "#/components/schemas/WAN NAT Outbound Configuration"
+     },
+     "maxItems": 2147483647,
+     "minItems": 1,
+     "type": "array"
+    },
+    "prefixLength": {
+     "format": "int32",
+     "maximum": 30,
+     "minimum": 8,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "autoScaleEnabled",
+    "hostIpAddress",
+    "prefixLength"
+   ],
+   "type": "object"
+  },
+  "Gateway Managed IPv4 DHCP Configuration": {
+   "discriminator": {
+    "mapping": {
+     "RELAY": "#/components/schemas/IPv4 DHCP Relay Configuration",
+     "SERVER": "#/components/schemas/Gateway Managed IPv4 DHCP Server Configuration"
+    },
+    "propertyName": "mode"
+   },
+   "properties": {
+    "mode": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "mode"
+   ]
+  },
+  "Gateway Managed IPv4 DHCP Server Configuration": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Gateway Managed IPv4 DHCP Configuration"
+    },
+    {
+     "properties": {
+      "dnsServerIpAddressesOverride": {
+       "items": {
+        "type": "string"
+       },
+       "maxItems": 4,
+       "minItems": 1,
+       "type": "array"
+      },
+      "domainName": {
+       "type": "string"
+      },
+      "gatewayIpAddressOverride": {
+       "type": "string"
+      },
+      "ipAddressRange": {
+       "$ref": "#/components/schemas/IP address range"
+      },
+      "leaseTimeSeconds": {
+       "format": "int32",
+       "maximum": 31536000,
+       "minimum": 0,
+       "type": "integer"
+      },
+      "ntpServerIpAddresses": {
+       "items": {
+        "type": "string"
+       },
+       "maxItems": 2,
+       "minItems": 1,
+       "type": "array"
+      },
+      "option43Value": {
+       "type": "string"
+      },
+      "pingConflictDetectionEnabled": {
+       "type": "boolean"
+      },
+      "pxeConfiguration": {
+       "$ref": "#/components/schemas/PXE Configuration"
+      },
+      "tftpServerAddress": {
+       "type": "string"
+      },
+      "timeOffsetSeconds": {
+       "format": "int32",
+       "maximum": 86400,
+       "minimum": -86400,
+       "type": "integer"
+      },
+      "winsServerIpAddresses": {
+       "items": {
+        "type": "string"
+       },
+       "maxItems": 2,
+       "minItems": 1,
+       "type": "array"
+      },
+      "wpadUrl": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "ipAddressRange",
+    "leaseTimeSeconds",
+    "pingConflictDetectionEnabled"
+   ]
+  },
+  "IP Address selector": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/IP address selector"
+    },
+    {
+     "properties": {
+      "value": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "value"
+   ]
+  },
+  "IP address range": {
+   "properties": {
+    "start": {
+     "type": "string"
+    },
+    "stop": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "start",
+    "stop"
+   ],
+   "type": "object"
+  },
+  "IP address range selector": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/IP address selector"
+    },
+    {
+     "properties": {
+      "start": {
+       "type": "string"
+      },
+      "stop": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "start",
+    "stop"
+   ]
+  },
+  "IP address selector": {
+   "discriminator": {
+    "mapping": {
+     "IP_ADDRESS": "#/components/schemas/IP Address selector",
+     "IP_ADDRESS_RANGE": "#/components/schemas/IP address range selector"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "IP matching": {
+   "discriminator": {
+    "mapping": {
+     "IP_ADDRESS": "#/components/schemas/IntegrationFirewallPolicyIpMatchingIpAddressDto",
+     "IP_ADDRESS_RANGE": "#/components/schemas/IntegrationFirewallPolicyIpMatchingRangeDto",
+     "SUBNET": "#/components/schemas/IntegrationFirewallPolicyIpMatchingSubnetDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "IPv4 DHCP Relay Configuration": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Gateway Managed IPv4 DHCP Configuration"
+    },
+    {
+     "properties": {
+      "dhcpServerIpAddresses": {
+       "items": {
+        "type": "string"
+       },
+       "minItems": 1,
+       "type": "array"
+      }
+     },
+     "type": "object"
+    },
+    {
+     "$ref": "#/components/schemas/Switch Managed IPv4 DHCP Configuration"
+    }
+   ],
+   "required": [
+    "dhcpServerIpAddresses"
+   ]
+  },
+  "IPv4 DHCP Server Configuration": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Switch Managed IPv4 DHCP Configuration"
+    },
+    {
+     "properties": {
+      "dnsServerIpAddressesOverride": {
+       "items": {
+        "type": "string"
+       },
+       "maxItems": 4,
+       "minItems": 1,
+       "type": "array"
+      },
+      "domainName": {
+       "type": "string"
+      },
+      "gatewayIpAddressOverride": {
+       "type": "string"
+      },
+      "ipAddressRange": {
+       "$ref": "#/components/schemas/IP address range"
+      },
+      "leaseTimeSeconds": {
+       "format": "int32",
+       "maximum": 31536000,
+       "minimum": 0,
+       "type": "integer"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "ipAddressRange",
+    "leaseTimeSeconds"
+   ]
+  },
+  "IPv6 Client Address Assignment": {
+   "properties": {
+    "dhcpConfiguration": {
+     "$ref": "#/components/schemas/DHCP Configuration for IPv6 Network"
+    },
+    "slaacEnabled": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "slaacEnabled"
+   ],
+   "type": "object"
+  },
+  "IPv6 Static Configuration": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Network IPv6 Configuration"
+    },
+    {
+     "properties": {
+      "hostIpAddress": {
+       "type": "string"
+      },
+      "prefixLength": {
+       "format": "int32",
+       "maximum": 127,
+       "minimum": 64,
+       "type": "integer"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "clientAddressAssignment",
+    "hostIpAddress",
+    "prefixLength"
+   ]
+  },
+  "Integration blackout schedule configuration": {
+   "properties": {
+    "days": {
+     "items": {
+      "$ref": "#/components/schemas/Blackout schedule configuration per day"
+     },
+     "minItems": 1,
+     "type": "array"
+    }
+   },
+   "required": [
+    "days"
+   ],
+   "type": "object"
+  },
+  "IntegrationFirewallPolicyActionAllowDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy action"
+    },
+    {
+     "properties": {
+      "allowReturnTraffic": {
+       "type": "boolean"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "allowReturnTraffic"
+   ]
+  },
+  "IntegrationFirewallPolicyActionBlockDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy action"
+    }
+   ]
+  },
+  "IntegrationFirewallPolicyActionRejectDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy action"
+    }
+   ]
+  },
+  "IntegrationFirewallPolicyDestinationApplicationCategoryFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy destination traffic filter"
+    },
+    {
+     "properties": {
+      "applicationCategoryFilter": {
+       "$ref": "#/components/schemas/Firewall policy application category filter"
+      },
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "applicationCategoryFilter"
+   ]
+  },
+  "IntegrationFirewallPolicyDestinationApplicationFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy destination traffic filter"
+    },
+    {
+     "properties": {
+      "applicationFilter": {
+       "$ref": "#/components/schemas/Firewall policy application filter"
+      },
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "applicationFilter"
+   ]
+  },
+  "IntegrationFirewallPolicyDestinationDomainFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy destination traffic filter"
+    },
+    {
+     "properties": {
+      "domainFilter": {
+       "$ref": "#/components/schemas/Firewall policy domain filter"
+      },
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "domainFilter"
+   ]
+  },
+  "IntegrationFirewallPolicyDestinationIpAddressFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy destination traffic filter"
+    },
+    {
+     "properties": {
+      "ipAddressFilter": {
+       "$ref": "#/components/schemas/Firewall policy IP address filter"
+      },
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "ipAddressFilter"
+   ]
+  },
+  "IntegrationFirewallPolicyDestinationIpv6IidFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy destination traffic filter"
+    },
+    {
+     "properties": {
+      "ipv6IidFilter": {
+       "$ref": "#/components/schemas/Firewall policy IPv6 interface identifier filter"
+      },
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "ipv6IidFilter"
+   ]
+  },
+  "IntegrationFirewallPolicyDestinationNetworkFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy destination traffic filter"
+    },
+    {
+     "properties": {
+      "networkFilter": {
+       "$ref": "#/components/schemas/Firewall policy network filter"
+      },
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "networkFilter"
+   ]
+  },
+  "IntegrationFirewallPolicyDestinationPortFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy destination traffic filter"
+    },
+    {
+     "properties": {
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "portFilter"
+   ]
+  },
+  "IntegrationFirewallPolicyDestinationRegionFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy destination traffic filter"
+    },
+    {
+     "properties": {
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      },
+      "regionFilter": {
+       "$ref": "#/components/schemas/Firewall policy region filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "regionFilter"
+   ]
+  },
+  "IntegrationFirewallPolicyDestinationSiteToSiteVpnTunnelFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy destination traffic filter"
+    },
+    {
+     "properties": {
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      },
+      "siteToSiteVpnTunnelFilter": {
+       "$ref": "#/components/schemas/Firewall policy site-to-site VPN tunnel filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "siteToSiteVpnTunnelFilter"
+   ]
+  },
+  "IntegrationFirewallPolicyDestinationVpnServerFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy destination traffic filter"
+    },
+    {
+     "properties": {
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      },
+      "vpnServerFilter": {
+       "$ref": "#/components/schemas/Firewall policy VPN server filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "vpnServerFilter"
+   ]
+  },
+  "IntegrationFirewallPolicyIpAddressTrafficMatchingListFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IP address filter"
+    },
+    {
+     "properties": {
+      "trafficMatchingListId": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "matchOpposite",
+    "trafficMatchingListId"
+   ]
+  },
+  "IntegrationFirewallPolicyIpMatchingIpAddressDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/IP matching"
+    },
+    {
+     "properties": {
+      "value": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "value"
+   ]
+  },
+  "IntegrationFirewallPolicyIpMatchingRangeDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/IP matching"
+    },
+    {
+     "properties": {
+      "start": {
+       "type": "string"
+      },
+      "stop": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "start",
+    "stop"
+   ]
+  },
+  "IntegrationFirewallPolicyIpMatchingSubnetDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/IP matching"
+    },
+    {
+     "properties": {
+      "value": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "value"
+   ]
+  },
+  "IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolDefaultDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv4 and IPv6 named protocol"
+    }
+   ],
+   "required": [
+    "name"
+   ]
+  },
+  "IntegrationFirewallPolicyIpv4AndIpv6NamedProtocolFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv4 and IPv6 protocol"
+    },
+    {
+     "properties": {
+      "matchOpposite": {
+       "type": "boolean"
+      },
+      "protocol": {
+       "$ref": "#/components/schemas/Firewall policy IPv4 and IPv6 named protocol"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "matchOpposite",
+    "protocol"
+   ]
+  },
+  "IntegrationFirewallPolicyIpv4AndIpv6ProtocolPresetFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv4 and IPv6 protocol"
+    },
+    {
+     "properties": {
+      "preset": {
+       "$ref": "#/components/schemas/Firewall policy IPv4 and IPv6 protocol preset"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "preset"
+   ]
+  },
+  "IntegrationFirewallPolicyIpv4AndIpv6ProtocolPresetTcpUdpDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv4 and IPv6 protocol preset"
+    }
+   ]
+  },
+  "IntegrationFirewallPolicyIpv4AndIpv6ProtocolScopeDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IP protocol scope"
+    },
+    {
+     "properties": {
+      "protocolFilter": {
+       "$ref": "#/components/schemas/Firewall policy IPv4 and IPv6 protocol"
+      }
+     },
+     "type": "object"
+    }
+   ]
+  },
+  "IntegrationFirewallPolicyIpv4NamedProtocolDefaultDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv4 named protocol"
+    }
+   ]
+  },
+  "IntegrationFirewallPolicyIpv4NamedProtocolFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv4 protocol"
+    },
+    {
+     "properties": {
+      "matchOpposite": {
+       "type": "boolean"
+      },
+      "protocol": {
+       "$ref": "#/components/schemas/Firewall policy IPv4 named protocol"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "matchOpposite",
+    "protocol"
+   ]
+  },
+  "IntegrationFirewallPolicyIpv4NamedProtocolIcmpDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv4 named protocol"
+    },
+    {
+     "properties": {
+      "typenameFilter": {
+       "enum": [
+        "ADDRESS_MASK_REPLY",
+        "ADDRESS_MASK_REQUEST",
+        "COMMUNICATION_PROHIBITED",
+        "DESTINATION_UNREACHABLE",
+        "ECHO_REPLY",
+        "ECHO_REQUEST",
+        "FRAGMENTATION_NEEDED",
+        "HOST_PRECEDENCE_VIOLATION",
+        "HOST_PROHIBITED",
+        "HOST_REDIRECT",
+        "HOST_UNKNOWN",
+        "HOST_UNREACHABLE",
+        "IP_HEADER_BAD",
+        "NETWORK_PROHIBITED",
+        "NETWORK_REDIRECT",
+        "NETWORK_UNKNOWN",
+        "NETWORK_UNREACHABLE",
+        "PARAMETER_PROBLEM",
+        "PORT_UNREACHABLE",
+        "PRECEDENCE_CUTOFF",
+        "PROTOCOL_UNREACHABLE",
+        "REDIRECT",
+        "REQUIRED_OPTION_MISSING",
+        "ROUTER_ADVERTISEMENT",
+        "ROUTER_SOLICITATION",
+        "SOURCE_QUENCH",
+        "SOURCE_ROUTE_FAILED",
+        "TIME_EXCEEDED",
+        "TIMESTAMP_REPLY",
+        "TIMESTAMP_REQUEST",
+        "TOS_HOST_REDIRECT",
+        "TOS_HOST_UNREACHABLE",
+        "TOS_NETWORK_REDIRECT",
+        "TOS_NETWORK_UNREACHABLE",
+        "TTL_ZERO_DURING_REASSEMBLY",
+        "TTL_ZERO_DURING_TRANSIT"
+       ],
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ]
+  },
+  "IntegrationFirewallPolicyIpv4ProtocolPresetFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv4 protocol"
+    },
+    {
+     "properties": {
+      "preset": {
+       "$ref": "#/components/schemas/Firewall policy IPv4 protocol preset"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "preset"
+   ]
+  },
+  "IntegrationFirewallPolicyIpv4ProtocolPresetTcpUdpDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv4 protocol preset"
+    }
+   ]
+  },
+  "IntegrationFirewallPolicyIpv4ProtocolScopeDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IP protocol scope"
+    },
+    {
+     "properties": {
+      "protocolFilter": {
+       "$ref": "#/components/schemas/Firewall policy IPv4 protocol"
+      }
+     },
+     "type": "object"
+    }
+   ]
+  },
+  "IntegrationFirewallPolicyIpv6NamedProtocolDefaultDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv6 named protocol"
+    }
+   ]
+  },
+  "IntegrationFirewallPolicyIpv6NamedProtocolFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv6 protocol"
+    },
+    {
+     "properties": {
+      "matchOpposite": {
+       "type": "boolean"
+      },
+      "protocol": {
+       "$ref": "#/components/schemas/Firewall policy IPv6 named protocol"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "matchOpposite",
+    "protocol"
+   ]
+  },
+  "IntegrationFirewallPolicyIpv6NamedProtocolIcmpv6Dto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv6 named protocol"
+    },
+    {
+     "properties": {
+      "typenameFilter": {
+       "enum": [
+        "ADDRESS_UNREACHABLE",
+        "BAD_HEADER",
+        "BEYOND_SCOPE",
+        "COMMUNICATION_PROHIBITED",
+        "DESTINATION_UNREACHABLE",
+        "ECHO_REPLY",
+        "ECHO_REQUEST",
+        "FAILED_POLICY",
+        "NEIGHBOR_ADVERTISEMENT",
+        "NEIGHBOR_SOLICITATION",
+        "NO_ROUTE",
+        "PACKET_TOO_BIG",
+        "PARAMETER_PROBLEM",
+        "PORT_UNREACHABLE",
+        "REDIRECT",
+        "REJECT_ROUTE",
+        "ROUTER_ADVERTISEMENT",
+        "ROUTER_SOLICITATION",
+        "TIME_EXCEEDED",
+        "TTL_ZERO_DURING_REASSEMBLY",
+        "TTL_ZERO_DURING_TRANSIT",
+        "UNKNOWN_HEADER_TYPE",
+        "UNKNOWN_OPTION"
+       ],
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ]
+  },
+  "IntegrationFirewallPolicyIpv6ProtocolPresetFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv6 protocol"
+    },
+    {
+     "properties": {
+      "preset": {
+       "$ref": "#/components/schemas/Firewall policy IPv6 protocol preset"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "preset"
+   ]
+  },
+  "IntegrationFirewallPolicyIpv6ProtocolPresetTcpUdpDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IPv6 protocol preset"
+    }
+   ]
+  },
+  "IntegrationFirewallPolicyIpv6ProtocolScopeDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IP protocol scope"
+    },
+    {
+     "properties": {
+      "protocolFilter": {
+       "$ref": "#/components/schemas/Firewall policy IPv6 protocol"
+      }
+     },
+     "type": "object"
+    }
+   ]
+  },
+  "IntegrationFirewallPolicyOrderingDto": {
+   "properties": {
+    "orderedFirewallPolicyIds": {
+     "$ref": "#/components/schemas/Ordered firewall policy IDs"
+    }
+   },
+   "required": [
+    "orderedFirewallPolicyIds"
+   ],
+   "type": "object"
+  },
+  "IntegrationFirewallPolicyPortReferenceFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy port filter"
+    },
+    {
+     "properties": {
+      "trafficMatchingListId": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "matchOpposite",
+    "trafficMatchingListId"
+   ]
+  },
+  "IntegrationFirewallPolicyPortValueFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy port filter"
+    },
+    {
+     "properties": {
+      "items": {
+       "items": {
+        "$ref": "#/components/schemas/Port matching"
+       },
+       "minItems": 1,
+       "type": "array",
+       "uniqueItems": true
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "items",
+    "matchOpposite"
+   ]
+  },
+  "IntegrationFirewallPolicySourceIpAddressFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy source traffic filter"
+    },
+    {
+     "properties": {
+      "ipAddressFilter": {
+       "$ref": "#/components/schemas/Firewall policy IP address filter"
+      },
+      "macAddressFilter": {
+       "type": "string"
+      },
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "ipAddressFilter"
+   ]
+  },
+  "IntegrationFirewallPolicySourceIpv6IidFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy source traffic filter"
+    },
+    {
+     "properties": {
+      "ipv6IidFilter": {
+       "$ref": "#/components/schemas/Firewall policy IPv6 interface identifier filter"
+      },
+      "macAddressFilter": {
+       "type": "string"
+      },
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "ipv6IidFilter"
+   ]
+  },
+  "IntegrationFirewallPolicySourceMacAddressFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy source traffic filter"
+    },
+    {
+     "properties": {
+      "macAddressFilter": {
+       "$ref": "#/components/schemas/Firewall policy MAC address filter"
+      },
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "macAddressFilter"
+   ]
+  },
+  "IntegrationFirewallPolicySourceNetworkFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy source traffic filter"
+    },
+    {
+     "properties": {
+      "macAddressFilter": {
+       "type": "string"
+      },
+      "networkFilter": {
+       "$ref": "#/components/schemas/Firewall policy network filter"
+      },
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "networkFilter"
+   ]
+  },
+  "IntegrationFirewallPolicySourcePortFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy source traffic filter"
+    },
+    {
+     "properties": {
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "portFilter"
+   ]
+  },
+  "IntegrationFirewallPolicySourceRegionFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy source traffic filter"
+    },
+    {
+     "properties": {
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      },
+      "regionFilter": {
+       "$ref": "#/components/schemas/Firewall policy region filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "regionFilter"
+   ]
+  },
+  "IntegrationFirewallPolicySourceSiteToSiteVpnTunnelFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy source traffic filter"
+    },
+    {
+     "properties": {
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      },
+      "siteToSiteVpnTunnelFilter": {
+       "$ref": "#/components/schemas/Firewall policy site-to-site VPN tunnel filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "siteToSiteVpnTunnelFilter"
+   ]
+  },
+  "IntegrationFirewallPolicySourceVpnServerFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy source traffic filter"
+    },
+    {
+     "properties": {
+      "portFilter": {
+       "$ref": "#/components/schemas/Firewall policy port filter"
+      },
+      "vpnServerFilter": {
+       "$ref": "#/components/schemas/Firewall policy VPN server filter"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "vpnServerFilter"
+   ]
+  },
+  "IntegrationFirewallPolicySpecificDomainFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy domain filter"
+    },
+    {
+     "properties": {
+      "domains": {
+       "items": {
+        "type": "string"
+       },
+       "minItems": 1,
+       "type": "array",
+       "uniqueItems": true
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "domains"
+   ]
+  },
+  "IntegrationFirewallPolicySpecificIpAddressFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall policy IP address filter"
+    },
+    {
+     "properties": {
+      "items": {
+       "items": {
+        "$ref": "#/components/schemas/IP matching"
+       },
+       "minItems": 1,
+       "type": "array",
+       "uniqueItems": true
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "items",
+    "matchOpposite"
+   ]
+  },
+  "IntegrationFirewallScheduleCustomDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall schedule"
+    },
+    {
+     "properties": {
+      "repeatOnDays": {
+       "items": {
+        "enum": [
+         "MONDAY",
+         "TUESDAY",
+         "WEDNESDAY",
+         "THURSDAY",
+         "FRIDAY",
+         "SATURDAY",
+         "SUNDAY"
+        ],
+        "type": "string"
+       },
+       "minItems": 1,
+       "type": "array",
+       "uniqueItems": true
+      },
+      "startDate": {
+       "format": "date",
+       "type": "string"
+      },
+      "stopDate": {
+       "format": "date",
+       "type": "string"
+      },
+      "timeFilter": {
+       "$ref": "#/components/schemas/Firewall schedule time"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "repeatOnDays",
+    "startDate",
+    "stopDate"
+   ]
+  },
+  "IntegrationFirewallScheduleEveryDayDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall schedule"
+    },
+    {
+     "properties": {
+      "timeFilter": {
+       "$ref": "#/components/schemas/Firewall schedule time"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "timeFilter"
+   ]
+  },
+  "IntegrationFirewallScheduleEveryWeekDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall schedule"
+    },
+    {
+     "properties": {
+      "repeatOnDays": {
+       "items": {
+        "enum": [
+         "MONDAY",
+         "TUESDAY",
+         "WEDNESDAY",
+         "THURSDAY",
+         "FRIDAY",
+         "SATURDAY",
+         "SUNDAY"
+        ],
+        "type": "string"
+       },
+       "minItems": 1,
+       "type": "array",
+       "uniqueItems": true
+      },
+      "timeFilter": {
+       "$ref": "#/components/schemas/Firewall schedule time"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "repeatOnDays"
+   ]
+  },
+  "IntegrationFirewallScheduleOneTimeOnlyDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Firewall schedule"
+    },
+    {
+     "properties": {
+      "date": {
+       "format": "date",
+       "type": "string"
+      },
+      "timeFilter": {
+       "$ref": "#/components/schemas/Firewall schedule time"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "date",
+    "timeFilter"
+   ]
+  },
+  "IntegrationGatewayManagedNetworkCreateUpdateDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Create or update Network"
+    },
+    {
+     "properties": {
+      "cellularBackupEnabled": {
+       "type": "boolean"
+      },
+      "internetAccessEnabled": {
+       "type": "boolean"
+      },
+      "ipv4Configuration": {
+       "$ref": "#/components/schemas/Gateway Managed IPv4 Configuration"
+      },
+      "ipv6Configuration": {
+       "$ref": "#/components/schemas/Network IPv6 Configuration"
+      },
+      "isolationEnabled": {
+       "type": "boolean"
+      },
+      "mdnsForwardingEnabled": {
+       "type": "boolean"
+      },
+      "zoneId": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "cellularBackupEnabled",
+    "enabled",
+    "internetAccessEnabled",
+    "ipv4Configuration",
+    "isolationEnabled",
+    "name",
+    "vlanId"
+   ]
+  },
+  "IntegrationIotOptimizedWifiBroadcastCreateUpdateDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi broadcast create or update"
+    }
+   ],
+   "required": [
+    "channel2gLockedTo6",
+    "clientIsolationEnabled",
+    "dtimPeriod2gLockedTo3",
+    "enabled",
+    "hideName",
+    "multicastToUnicastConversionEnabled",
+    "name",
+    "securityConfiguration",
+    "uapsdEnabled"
+   ]
+  },
+  "IntegrationIpv6AddressSuffixRangeSelectorDto": {
+   "properties": {
+    "start": {
+     "type": "string"
+    },
+    "stop": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "start",
+    "stop"
+   ],
+   "type": "object"
+  },
+  "IntegrationStandardWifiBroadcastCreateUpdateDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi broadcast create or update"
+    },
+    {
+     "properties": {
+      "advertiseDeviceName": {
+       "type": "boolean"
+      },
+      "arpProxyEnabled": {
+       "type": "boolean"
+      },
+      "bandSteeringEnabled": {
+       "type": "boolean"
+      },
+      "broadcastingFrequenciesGHz": {
+       "items": {
+        "enum": [
+         2.4,
+         5,
+         6
+        ],
+        "type": "number"
+       },
+       "maxItems": 2147483647,
+       "minItems": 1,
+       "type": "array",
+       "uniqueItems": true
+      },
+      "bssTransitionEnabled": {
+       "type": "boolean"
+      },
+      "dnsAssistanceConfiguration": {
+       "$ref": "#/components/schemas/DNS assistance configuration"
+      },
+      "dtimPeriodByFrequencyGHzOverride": {
+       "$ref": "#/components/schemas/IntegrationWifiDtimPeriodConfigurationDto"
+      },
+      "handoffSuggestionsConfiguration": {
+       "$ref": "#/components/schemas/IntegrationWifiHandoffSuggestionsConfigurationDto"
+      },
+      "hotspotConfiguration": {
+       "$ref": "#/components/schemas/Wifi hotspot configuration"
+      },
+      "mloEnabled": {
+       "type": "boolean"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "advertiseDeviceName",
+    "arpProxyEnabled",
+    "broadcastingFrequenciesGHz",
+    "bssTransitionEnabled",
+    "channel2gLockedTo6",
+    "clientIsolationEnabled",
+    "dtimPeriod2gLockedTo3",
+    "enabled",
+    "hideName",
+    "multicastToUnicastConversionEnabled",
+    "name",
+    "securityConfiguration",
+    "uapsdEnabled"
+   ]
+  },
+  "IntegrationSwitchManagedNetworkCreateUpdateDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Create or update Network"
+    },
+    {
+     "properties": {
+      "cellularBackupEnabled": {
+       "type": "boolean"
+      },
+      "deviceId": {
+       "format": "uuid",
+       "type": "string"
+      },
+      "ipv4Configuration": {
+       "$ref": "#/components/schemas/Switch Managed IPv4 Configuration"
+      },
+      "isolationEnabled": {
+       "type": "boolean"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "cellularBackupEnabled",
+    "deviceId",
+    "enabled",
+    "ipv4Configuration",
+    "isolationEnabled",
+    "name",
+    "vlanId"
+   ]
+  },
+  "IntegrationUnmanagedNetworkCreateUpdateDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Create or update Network"
+    }
+   ],
+   "required": [
+    "enabled",
+    "name",
+    "vlanId"
+   ]
+  },
+  "IntegrationWifiBasicDataRateConfigurationDto": {
+   "properties": {
+    "2.4": {
+     "enum": [
+      "1000",
+      "2000",
+      "5500",
+      "6000",
+      "9000",
+      "11000",
+      "12000",
+      "24000"
+     ],
+     "format": "int32",
+     "type": "integer"
+    },
+    "5": {
+     "enum": [
+      "6000",
+      "9000",
+      "12000",
+      "24000"
+     ],
+     "format": "int32",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "2.4",
+    "5"
+   ],
+   "type": "object"
+  },
+  "IntegrationWifiBlackoutScheduleConfigurationPerAllDayDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Blackout schedule configuration per day"
+    }
+   ],
+   "required": [
+    "day"
+   ]
+  },
+  "IntegrationWifiBlackoutScheduleConfigurationPerDayWithTimeRangeDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Blackout schedule configuration per day"
+    },
+    {
+     "properties": {
+      "timeRanges": {
+       "items": {
+        "$ref": "#/components/schemas/IntegrationWifiBlackoutScheduleConfigurationTimeRangeDto"
+       },
+       "minItems": 1,
+       "type": "array"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "day",
+    "timeRanges"
+   ]
+  },
+  "IntegrationWifiBlackoutScheduleConfigurationTimeRangeDto": {
+   "properties": {
+    "endTime": {
+     "type": "string"
+    },
+    "startTime": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "endTime",
+    "startTime"
+   ],
+   "type": "object"
+  },
+  "IntegrationWifiCaptivePortalConfigurationDetailDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi hotspot configuration"
+    }
+   ]
+  },
+  "IntegrationWifiClientFilteringPolicyDto": {
+   "properties": {
+    "action": {
+     "enum": [
+      "ALLOW",
+      "BLOCK"
+     ],
+     "type": "string"
+    },
+    "macAddressFilter": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 512,
+     "minItems": 0,
+     "type": "array",
+     "uniqueItems": true
+    }
+   },
+   "required": [
+    "action",
+    "macAddressFilter"
+   ],
+   "type": "object"
+  },
+  "IntegrationWifiDerivedNasIdDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi Radius NAS ID configuration"
+    },
+    {
+     "properties": {
+      "source": {
+       "enum": [
+        "DEVICE_MAC_ADDRESS",
+        "DEVICE_NAME",
+        "SITE_NAME",
+        "BSSID"
+       ],
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "source"
+   ]
+  },
+  "IntegrationWifiDeviceTagsFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Broadcasting device filter"
+    },
+    {
+     "properties": {
+      "deviceTagIds": {
+       "items": {
+        "format": "uuid",
+        "type": "string"
+       },
+       "minItems": 1,
+       "type": "array",
+       "uniqueItems": true
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "deviceTagIds"
+   ]
+  },
+  "IntegrationWifiDevicesFilterDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Broadcasting device filter"
+    },
+    {
+     "properties": {
+      "deviceIds": {
+       "items": {
+        "format": "uuid",
+        "type": "string"
+       },
+       "minItems": 1,
+       "type": "array",
+       "uniqueItems": true
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "deviceIds"
+   ]
+  },
+  "IntegrationWifiDnsAssistanceAutoConfigurationDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/DNS assistance configuration"
+    }
+   ]
+  },
+  "IntegrationWifiDnsAssistanceManualConfigurationDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/DNS assistance configuration"
+    },
+    {
+     "properties": {
+      "servers": {
+       "items": {
+        "type": "string"
+       },
+       "maxItems": 2,
+       "minItems": 0,
+       "type": "array"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "servers"
+   ]
+  },
+  "IntegrationWifiDtimPeriodConfigurationDto": {
+   "properties": {
+    "2.4": {
+     "format": "int32",
+     "maximum": 255,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "5": {
+     "format": "int32",
+     "maximum": 255,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "6": {
+     "format": "int32",
+     "maximum": 255,
+     "minimum": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "2.4",
+    "5",
+    "6"
+   ],
+   "type": "object"
+  },
+  "IntegrationWifiEnterpriseRadiusConfigurationDto": {
+   "properties": {
+    "macAuthenticationConfiguration": {
+     "$ref": "#/components/schemas/IntegrationWifiRadiusMacAuthenticationConfigurationDto"
+    },
+    "nasId": {
+     "$ref": "#/components/schemas/Wifi Radius NAS ID configuration"
+    },
+    "profileId": {
+     "format": "uuid",
+     "type": "string"
+    }
+   },
+   "required": [
+    "nasId",
+    "profileId"
+   ],
+   "type": "object"
+  },
+  "IntegrationWifiHandoffSuggestionsConfigurationDto": {
+   "properties": {
+    "band5GHzRssiThreshold": {
+     "format": "int32",
+     "maximum": -60,
+     "minimum": -80,
+     "type": "integer"
+    },
+    "band6GHzRssiThreshold": {
+     "format": "int32",
+     "maximum": -70,
+     "minimum": -90,
+     "type": "integer"
+    }
+   },
+   "type": "object"
+  },
+  "IntegrationWifiMdnsProxyAllowPolicyDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/mDNS proxy policy"
+    },
+    {
+     "properties": {
+      "bridgingNetworkIds": {
+       "items": {
+        "format": "uuid",
+        "type": "string"
+       },
+       "maxItems": 2147483647,
+       "minItems": 1,
+       "type": "array",
+       "uniqueItems": true
+      },
+      "serviceFilter": {
+       "items": {
+        "$ref": "#/components/schemas/mDNS service"
+       },
+       "maxItems": 2147483647,
+       "minItems": 1,
+       "type": "array"
+      }
+     },
+     "type": "object"
+    }
+   ]
+  },
+  "IntegrationWifiMdnsProxyAutoConfigurationDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/mDNS filtering configuration"
+    }
+   ]
+  },
+  "IntegrationWifiMdnsProxyBlockPolicyDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/mDNS proxy policy"
+    }
+   ]
+  },
+  "IntegrationWifiMdnsProxyCustomConfigurationDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/mDNS filtering configuration"
+    },
+    {
+     "properties": {
+      "policies": {
+       "items": {
+        "$ref": "#/components/schemas/mDNS proxy policy"
+       },
+       "minItems": 1,
+       "type": "array"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "policies"
+   ]
+  },
+  "IntegrationWifiMdnsProxyCustomServiceDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/mDNS service"
+    },
+    {
+     "properties": {
+      "name": {
+       "minLength": 1,
+       "type": "string"
+      },
+      "typeDomain": {
+       "minLength": 1,
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "name",
+    "typeDomain"
+   ]
+  },
+  "IntegrationWifiMdnsProxyPredefinedServiceDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/mDNS service"
+    },
+    {
+     "properties": {
+      "name": {
+       "enum": [
+        "AMAZON_DEVICES",
+        "ANDROID_TV_REMOTE",
+        "APPLE_AIR_DROP",
+        "APPLE_AIR_PLAY",
+        "APPLE_FILE_SHARING",
+        "APPLE_ICHAT",
+        "APPLE_ITUNES",
+        "AQARA",
+        "BOSE",
+        "DNS_SERVICE_DISCOVERY",
+        "FTP_SERVERS",
+        "GOOGLE_CHROMECAST",
+        "HOMEKIT",
+        "MATTER_NETWORK",
+        "PHILIPS_HUE",
+        "PRINTERS",
+        "ROKU",
+        "SCANNERS",
+        "SHELLY",
+        "SONOS",
+        "SPOTIFY_CONNECT",
+        "SSH_SERVERS",
+        "TIME_CAPSULE",
+        "WEB_SERVERS",
+        "WINDOWS_FILE_SHARING_SAMBA"
+       ],
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "name"
+   ]
+  },
+  "IntegrationWifiMulticastFilteringAllowPolicyDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Multicast filtering policy"
+    },
+    {
+     "properties": {
+      "sourceMacAddressFilter": {
+       "items": {
+        "type": "string"
+       },
+       "maxItems": 256,
+       "minItems": 0,
+       "type": "array",
+       "uniqueItems": true
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "sourceMacAddressFilter"
+   ]
+  },
+  "IntegrationWifiMulticastFilteringBlockPolicyDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Multicast filtering policy"
+    }
+   ]
+  },
+  "IntegrationWifiNativeNetworkDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi network reference"
+    }
+   ]
+  },
+  "IntegrationWifiNonEnterpriseRadiusConfigurationDto": {
+   "properties": {
+    "macAuthenticationConfiguration": {
+     "$ref": "#/components/schemas/IntegrationWifiRadiusMacAuthenticationConfigurationDto"
+    },
+    "nasId": {
+     "$ref": "#/components/schemas/Wifi Radius NAS ID configuration"
+    },
+    "profileId": {
+     "format": "uuid",
+     "type": "string"
+    }
+   },
+   "required": [
+    "macAuthenticationConfiguration",
+    "nasId",
+    "profileId"
+   ],
+   "type": "object"
+  },
+  "IntegrationWifiOpenSecurityConfigurationDetailDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi security configuration detailObject"
+    },
+    {
+     "properties": {
+      "encryption": {
+       "enum": [
+        "ENHANCED_OPEN",
+        "ENHANCED_OPEN_WITH_TRANSITION"
+       ],
+       "type": "string"
+      },
+      "radiusConfiguration": {
+       "$ref": "#/components/schemas/IntegrationWifiNonEnterpriseRadiusConfigurationDto"
+      }
+     },
+     "type": "object"
+    }
+   ]
+  },
+  "IntegrationWifiPasspointConfigurationDetailDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi hotspot configuration"
+    }
+   ]
+  },
+  "IntegrationWifiPresharedKeyDto": {
+   "properties": {
+    "network": {
+     "$ref": "#/components/schemas/Wifi network reference"
+    },
+    "passphrase": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "network",
+    "passphrase"
+   ],
+   "type": "object"
+  },
+  "IntegrationWifiRadiusMacAuthenticationConfigurationDto": {
+   "properties": {
+    "macAddressFormat": {
+     "enum": [
+      "UPPERCASE_NOT_SEPARATED",
+      "UPPERCASE_DASH_SEPARATED",
+      "UPPERCASE_COLON_SEPARATED",
+      "LOWERCASE_NOT_SEPARATED",
+      "LOWERCASE_COLON_SEPARATED",
+      "LOWERCASE_DASH_SEPARATED"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "macAddressFormat"
+   ],
+   "type": "object"
+  },
+  "IntegrationWifiSaeConfigurationDto": {
+   "properties": {
+    "anticloggingThresholdSeconds": {
+     "format": "int32",
+     "maximum": 60,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "syncTimeSeconds": {
+     "format": "int32",
+     "maximum": 60,
+     "minimum": 1,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "anticloggingThresholdSeconds",
+    "syncTimeSeconds"
+   ],
+   "type": "object"
+  },
+  "IntegrationWifiSpecificNetworkDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi network reference"
+    },
+    {
+     "properties": {
+      "networkId": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "networkId"
+   ]
+  },
+  "IntegrationWifiUserDefinedNasIdDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi Radius NAS ID configuration"
+    },
+    {
+     "properties": {
+      "value": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "value"
+   ]
+  },
+  "IntegrationWifiWpa2EnterpriseSecurityConfigurationDetailDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi security configuration detailObject"
+    },
+    {
+     "properties": {
+      "coaEnabled": {
+       "type": "boolean"
+      },
+      "fastRoamingEnabled": {
+       "type": "boolean"
+      },
+      "groupRekeyIntervalSeconds": {
+       "format": "int32",
+       "maximum": 86400,
+       "minimum": 1,
+       "type": "integer"
+      },
+      "pmfMode": {
+       "enum": [
+        "REQUIRED",
+        "OPTIONAL"
+       ],
+       "type": "string"
+      },
+      "radiusConfiguration": {
+       "$ref": "#/components/schemas/IntegrationWifiEnterpriseRadiusConfigurationDto"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "coaEnabled",
+    "radiusConfiguration"
+   ]
+  },
+  "IntegrationWifiWpa2PersonalSecurityConfigurationDetailDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi security configuration detailObject"
+    },
+    {
+     "properties": {
+      "fastRoamingEnabled": {
+       "type": "boolean"
+      },
+      "groupRekeyIntervalSeconds": {
+       "format": "int32",
+       "maximum": 86400,
+       "minimum": 1,
+       "type": "integer"
+      },
+      "passphrase": {
+       "maxLength": 63,
+       "minLength": 8,
+       "type": "string"
+      },
+      "pmfMode": {
+       "enum": [
+        "REQUIRED",
+        "OPTIONAL"
+       ],
+       "type": "string"
+      },
+      "presharedKeys": {
+       "items": {
+        "$ref": "#/components/schemas/IntegrationWifiPresharedKeyDto"
+       },
+       "maxItems": 2147483647,
+       "minItems": 1,
+       "type": "array"
+      },
+      "radiusConfiguration": {
+       "$ref": "#/components/schemas/IntegrationWifiNonEnterpriseRadiusConfigurationDto"
+      }
+     },
+     "type": "object"
+    }
+   ]
+  },
+  "IntegrationWifiWpa2Wpa3EnterpriseSecurityConfigurationDetailDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi security configuration detailObject"
+    },
+    {
+     "properties": {
+      "coaEnabled": {
+       "type": "boolean"
+      },
+      "fastRoamingEnabled": {
+       "type": "boolean"
+      },
+      "groupRekeyIntervalSeconds": {
+       "format": "int32",
+       "maximum": 86400,
+       "minimum": 1,
+       "type": "integer"
+      },
+      "pmfMode": {
+       "enum": [
+        "REQUIRED",
+        "OPTIONAL"
+       ],
+       "type": "string"
+      },
+      "radiusConfiguration": {
+       "$ref": "#/components/schemas/IntegrationWifiEnterpriseRadiusConfigurationDto"
+      },
+      "wpa3FastRoamingEnabled": {
+       "type": "boolean"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "coaEnabled",
+    "pmfMode",
+    "radiusConfiguration",
+    "wpa3FastRoamingEnabled"
+   ]
+  },
+  "IntegrationWifiWpa2Wpa3PersonalSecurityConfigurationDetailDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi security configuration detailObject"
+    },
+    {
+     "properties": {
+      "fastRoamingEnabled": {
+       "type": "boolean"
+      },
+      "groupRekeyIntervalSeconds": {
+       "format": "int32",
+       "maximum": 86400,
+       "minimum": 1,
+       "type": "integer"
+      },
+      "passphrase": {
+       "maxLength": 63,
+       "minLength": 8,
+       "type": "string"
+      },
+      "pmfMode": {
+       "enum": [
+        "REQUIRED",
+        "OPTIONAL"
+       ],
+       "type": "string"
+      },
+      "radiusConfiguration": {
+       "$ref": "#/components/schemas/IntegrationWifiNonEnterpriseRadiusConfigurationDto"
+      },
+      "saeConfiguration": {
+       "$ref": "#/components/schemas/IntegrationWifiSaeConfigurationDto"
+      },
+      "wpa3FastRoamingEnabled": {
+       "type": "boolean"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "passphrase",
+    "pmfMode",
+    "saeConfiguration",
+    "wpa3FastRoamingEnabled"
+   ]
+  },
+  "IntegrationWifiWpa3EnterpriseSecurityConfigurationDetailDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi security configuration detailObject"
+    },
+    {
+     "properties": {
+      "coaEnabled": {
+       "type": "boolean"
+      },
+      "fastRoamingEnabled": {
+       "type": "boolean"
+      },
+      "groupRekeyIntervalSeconds": {
+       "format": "int32",
+       "maximum": 86400,
+       "minimum": 1,
+       "type": "integer"
+      },
+      "radiusConfiguration": {
+       "$ref": "#/components/schemas/IntegrationWifiEnterpriseRadiusConfigurationDto"
+      },
+      "securityMode": {
+       "enum": [
+        "DEFAULT",
+        "HIGH_SECURITY_192_BIT"
+       ],
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "coaEnabled",
+    "radiusConfiguration",
+    "securityMode"
+   ]
+  },
+  "IntegrationWifiWpa3PersonalSecurityConfigurationDetailDto": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Wifi security configuration detailObject"
+    },
+    {
+     "properties": {
+      "fastRoamingEnabled": {
+       "type": "boolean"
+      },
+      "groupRekeyIntervalSeconds": {
+       "format": "int32",
+       "maximum": 86400,
+       "minimum": 1,
+       "type": "integer"
+      },
+      "passphrase": {
+       "maxLength": 63,
+       "minLength": 8,
+       "type": "string"
+      },
+      "radiusConfiguration": {
+       "$ref": "#/components/schemas/IntegrationWifiNonEnterpriseRadiusConfigurationDto"
+      },
+      "saeConfiguration": {
+       "$ref": "#/components/schemas/IntegrationWifiSaeConfigurationDto"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "passphrase",
+    "saeConfiguration"
+   ]
+  },
+  "Multicast filtering policy": {
+   "discriminator": {
+    "mapping": {
+     "ALLOW": "#/components/schemas/IntegrationWifiMulticastFilteringAllowPolicyDto",
+     "BLOCK": "#/components/schemas/IntegrationWifiMulticastFilteringBlockPolicyDto"
+    },
+    "propertyName": "action"
+   },
+   "properties": {
+    "action": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "action"
+   ]
+  },
+  "NAT Outbound Auto Configuration": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/WAN NAT Outbound Configuration"
+    },
+    {
+     "properties": {
+      "ipAddressSelectionMode": {
+       "enum": [
+        "MAIN",
+        "ALL"
+       ],
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "ipAddressSelectionMode",
+    "wanInterfaceId"
+   ]
+  },
+  "NAT Outbound Static Configuration": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/WAN NAT Outbound Configuration"
+    },
+    {
+     "properties": {
+      "ipAddressSelectors": {
+       "items": {
+        "$ref": "#/components/schemas/IP address selector"
+       },
+       "minItems": 1,
+       "type": "array"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "ipAddressSelectors",
+    "wanInterfaceId"
+   ]
+  },
+  "Network DHCP Guarding": {
+   "properties": {
+    "trustedDhcpServerIpAddresses": {
+     "items": {
+      "type": "string"
+     },
+     "minItems": 1,
+     "type": "array"
+    }
+   },
+   "required": [
+    "trustedDhcpServerIpAddresses"
+   ],
+   "type": "object"
+  },
+  "Network IPv6 Configuration": {
+   "discriminator": {
+    "mapping": {
+     "PREFIX_DELEGATION": "#/components/schemas/Prefix delegation IPv6 Configuration",
+     "STATIC": "#/components/schemas/IPv6 Static Configuration"
+    },
+    "propertyName": "interfaceType"
+   },
+   "properties": {
+    "additionalHostIpSubnets": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 4,
+     "minItems": 1,
+     "type": "array"
+    },
+    "clientAddressAssignment": {
+     "$ref": "#/components/schemas/IPv6 Client Address Assignment"
+    },
+    "dnsServerIpAddressesOverride": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 4,
+     "minItems": 1,
+     "type": "array"
+    },
+    "interfaceType": {
+     "type": "string"
+    },
+    "routerAdvertisement": {
+     "$ref": "#/components/schemas/Router advertisement Configuration"
+    }
+   },
+   "required": [
+    "clientAddressAssignment",
+    "interfaceType"
+   ],
+   "type": "object"
+  },
+  "Number port matching": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Port matching"
+    },
+    {
+     "properties": {
+      "value": {
+       "format": "int32",
+       "maximum": 65535,
+       "minimum": 1,
+       "type": "integer"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "value"
+   ]
+  },
+  "Number range port matching": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Port matching"
+    },
+    {
+     "properties": {
+      "start": {
+       "format": "int32",
+       "maximum": 65535,
+       "minimum": 1,
+       "type": "integer"
+      },
+      "stop": {
+       "format": "int32",
+       "maximum": 65535,
+       "minimum": 1,
+       "type": "integer"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "start",
+    "stop"
+   ]
+  },
+  "Ordered firewall policy IDs": {
+   "properties": {
+    "afterSystemDefined": {
+     "items": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "type": "array"
+    },
+    "beforeSystemDefined": {
+     "items": {
+      "format": "uuid",
+      "type": "string"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "afterSystemDefined",
+    "beforeSystemDefined"
+   ],
+   "type": "object"
+  },
+  "PXE Configuration": {
+   "properties": {
+    "filename": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "serverIpAddress": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "filename",
+    "serverIpAddress"
+   ],
+   "type": "object"
+  },
+  "Port matching": {
+   "discriminator": {
+    "mapping": {
+     "PORT_NUMBER": "#/components/schemas/Number port matching",
+     "PORT_NUMBER_RANGE": "#/components/schemas/Number range port matching"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "Prefix delegation IPv6 Configuration": {
+   "allOf": [
+    {
+     "$ref": "#/components/schemas/Network IPv6 Configuration"
+    },
+    {
+     "properties": {
+      "prefixDelegationWanInterfaceId": {
+       "format": "uuid",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    }
+   ],
+   "required": [
+    "clientAddressAssignment",
+    "prefixDelegationWanInterfaceId"
+   ]
+  },
+  "Router advertisement Configuration": {
+   "properties": {
+    "priority": {
+     "enum": [
+      "LOW",
+      "MEDIUM",
+      "HIGH"
+     ],
+     "type": "string"
+    }
+   },
+   "required": [
+    "priority"
+   ],
+   "type": "object"
+  },
+  "Switch Managed IPv4 Configuration": {
+   "properties": {
+    "additionalHostIpSubnets": {
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 64,
+     "minItems": 1,
+     "type": "array"
+    },
+    "autoScaleEnabled": {
+     "type": "boolean"
+    },
+    "dhcpConfiguration": {
+     "$ref": "#/components/schemas/Switch Managed IPv4 DHCP Configuration"
+    },
+    "hostIpAddress": {
+     "type": "string"
+    },
+    "prefixLength": {
+     "format": "int32",
+     "maximum": 30,
+     "minimum": 8,
+     "type": "integer"
+    }
+   },
+   "required": [
+    "autoScaleEnabled",
+    "hostIpAddress",
+    "prefixLength"
+   ],
+   "type": "object"
+  },
+  "Switch Managed IPv4 DHCP Configuration": {
+   "discriminator": {
+    "mapping": {
+     "RELAY": "#/components/schemas/IPv4 DHCP Relay Configuration",
+     "SERVER": "#/components/schemas/IPv4 DHCP Server Configuration"
+    },
+    "propertyName": "mode"
+   },
+   "properties": {
+    "mode": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "mode"
+   ]
+  },
+  "WAN NAT Outbound Configuration": {
+   "discriminator": {
+    "mapping": {
+     "AUTO": "#/components/schemas/NAT Outbound Auto Configuration",
+     "STATIC": "#/components/schemas/NAT Outbound Static Configuration"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    },
+    "wanInterfaceId": {
+     "format": "uuid",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "wanInterfaceId"
+   ],
+   "type": "object"
+  },
+  "Wifi Radius NAS ID configuration": {
+   "discriminator": {
+    "mapping": {
+     "DERIVED": "#/components/schemas/IntegrationWifiDerivedNasIdDto",
+     "USER_DEFINED": "#/components/schemas/IntegrationWifiUserDefinedNasIdDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "Wifi broadcast create or update": {
+   "discriminator": {
+    "mapping": {
+     "IOT_OPTIMIZED": "#/components/schemas/IntegrationIotOptimizedWifiBroadcastCreateUpdateDto",
+     "STANDARD": "#/components/schemas/IntegrationStandardWifiBroadcastCreateUpdateDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "basicDataRateKbpsByFrequencyGHz": {
+     "$ref": "#/components/schemas/IntegrationWifiBasicDataRateConfigurationDto"
+    },
+    "blackoutScheduleConfiguration": {
+     "$ref": "#/components/schemas/Integration blackout schedule configuration"
+    },
+    "broadcastingDeviceFilter": {
+     "$ref": "#/components/schemas/Broadcasting device filter"
+    },
+    "channel2gLockedTo6": {
+     "default": false,
+     "type": "boolean"
+    },
+    "clientFilteringPolicy": {
+     "$ref": "#/components/schemas/IntegrationWifiClientFilteringPolicyDto"
+    },
+    "clientIsolationEnabled": {
+     "type": "boolean"
+    },
+    "dtimPeriod2gLockedTo3": {
+     "default": false,
+     "type": "boolean"
+    },
+    "enabled": {
+     "type": "boolean"
+    },
+    "hideName": {
+     "type": "boolean"
+    },
+    "mdnsProxyConfiguration": {
+     "$ref": "#/components/schemas/mDNS filtering configuration"
+    },
+    "multicastFilteringPolicy": {
+     "$ref": "#/components/schemas/Multicast filtering policy"
+    },
+    "multicastToUnicastConversionEnabled": {
+     "type": "boolean"
+    },
+    "name": {
+     "type": "string"
+    },
+    "network": {
+     "$ref": "#/components/schemas/Wifi network reference"
+    },
+    "securityConfiguration": {
+     "$ref": "#/components/schemas/Wifi security configuration detailObject"
+    },
+    "type": {
+     "type": "string"
+    },
+    "uapsdEnabled": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "channel2gLockedTo6",
+    "clientIsolationEnabled",
+    "dtimPeriod2gLockedTo3",
+    "enabled",
+    "hideName",
+    "multicastToUnicastConversionEnabled",
+    "name",
+    "securityConfiguration",
+    "type",
+    "uapsdEnabled"
+   ],
+   "type": "object"
+  },
+  "Wifi hotspot configuration": {
+   "discriminator": {
+    "mapping": {
+     "CAPTIVE_PORTAL": "#/components/schemas/IntegrationWifiCaptivePortalConfigurationDetailDto",
+     "PASSPOINT": "#/components/schemas/IntegrationWifiPasspointConfigurationDetailDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "Wifi network reference": {
+   "discriminator": {
+    "mapping": {
+     "NATIVE": "#/components/schemas/IntegrationWifiNativeNetworkDto",
+     "SPECIFIC": "#/components/schemas/IntegrationWifiSpecificNetworkDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  },
+  "Wifi security configuration detailObject": {
+   "discriminator": {
+    "mapping": {
+     "OPEN": "#/components/schemas/IntegrationWifiOpenSecurityConfigurationDetailDto",
+     "WPA2_ENTERPRISE": "#/components/schemas/IntegrationWifiWpa2EnterpriseSecurityConfigurationDetailDto",
+     "WPA2_PERSONAL": "#/components/schemas/IntegrationWifiWpa2PersonalSecurityConfigurationDetailDto",
+     "WPA2_WPA3_ENTERPRISE": "#/components/schemas/IntegrationWifiWpa2Wpa3EnterpriseSecurityConfigurationDetailDto",
+     "WPA2_WPA3_PERSONAL": "#/components/schemas/IntegrationWifiWpa2Wpa3PersonalSecurityConfigurationDetailDto",
+     "WPA3_ENTERPRISE": "#/components/schemas/IntegrationWifiWpa3EnterpriseSecurityConfigurationDetailDto",
+     "WPA3_PERSONAL": "#/components/schemas/IntegrationWifiWpa3PersonalSecurityConfigurationDetailDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "radiusConfiguration": {},
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "type": "object"
+  },
+  "mDNS filtering configuration": {
+   "discriminator": {
+    "mapping": {
+     "AUTO": "#/components/schemas/IntegrationWifiMdnsProxyAutoConfigurationDto",
+     "CUSTOM": "#/components/schemas/IntegrationWifiMdnsProxyCustomConfigurationDto"
+    },
+    "propertyName": "mode"
+   },
+   "properties": {
+    "mode": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "mode"
+   ]
+  },
+  "mDNS proxy policy": {
+   "discriminator": {
+    "mapping": {
+     "ALLOW": "#/components/schemas/IntegrationWifiMdnsProxyAllowPolicyDto",
+     "BLOCK": "#/components/schemas/IntegrationWifiMdnsProxyBlockPolicyDto"
+    },
+    "propertyName": "action"
+   },
+   "properties": {
+    "action": {
+     "type": "string"
+    },
+    "deviceFilter": {
+     "$ref": "#/components/schemas/Broadcasting device filter"
+    }
+   },
+   "required": [
+    "action"
+   ],
+   "type": "object"
+  },
+  "mDNS service": {
+   "discriminator": {
+    "mapping": {
+     "CUSTOM": "#/components/schemas/IntegrationWifiMdnsProxyCustomServiceDto",
+     "PREDEFINED": "#/components/schemas/IntegrationWifiMdnsProxyPredefinedServiceDto"
+    },
+    "propertyName": "type"
+   },
+   "properties": {
+    "type": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "type"
+   ]
+  }
+ },
+ "version": "11.0.99"
+}

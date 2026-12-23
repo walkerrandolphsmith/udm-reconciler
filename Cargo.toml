@@ -1,0 +1,22 @@
+[package]
+name = "udm-reconciler"
+version = "0.1.0"
+edition = "2021"
+description = "Declarative VLAN, WiFi and firewall reconciler that runs on a UniFi OS console"
+license = "Apache-2.0"
+rust-version = "1.80"
+publish = false
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+libc = "0.2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

@@ -1,0 +1,212 @@
+# Three isolated networks on one console: a trusted network for personal devices, an IoT network
+# and a lab network for development machines. All names, subnets and WiFi names are examples.
+# WiFi passwords are never written here: put each one in <data dir>/secrets/<name>, mode 600.
+apiVersion: udm-reconciler/v1alpha1
+kind: Console
+metadata: {name: console}
+spec:
+  apiUrl: https://127.0.0.1/proxy/network/integration
+  site: default
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallZone
+metadata: {name: trusted}
+spec: {}
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallZone
+metadata: {name: iot}
+spec: {}
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallZone
+metadata: {name: lab}
+spec: {}
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: Network
+metadata: {name: trusted}
+spec:
+  vlanId: 20
+  gateway: 192.168.20.1/24
+  dhcp: {start: 192.168.20.6, stop: 192.168.20.254}
+  zone: trusted
+  mdnsForwarding: true
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: Network
+metadata: {name: iot}
+spec:
+  vlanId: 30
+  gateway: 192.168.30.1/24
+  dhcp: {start: 192.168.30.6, stop: 192.168.30.254}
+  zone: iot
+  mdnsForwarding: true
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: Network
+metadata: {name: lab}
+spec:
+  vlanId: 40
+  gateway: 192.168.40.1/24
+  dhcp: {start: 192.168.40.6, stop: 192.168.40.254}
+  zone: lab
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: WifiBroadcast
+metadata: {name: trusted}
+spec:
+  ssid: ExampleTrusted
+  network: trusted
+  security: wpa2-wpa3
+  frequenciesGhz: [2.4, 5]
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: WifiBroadcast
+metadata: {name: iot}
+spec:
+  ssid: ExampleIoT
+  network: iot
+  security: wpa2
+  frequenciesGhz: [2.4, 5]
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: WifiBroadcast
+metadata: {name: lab}
+spec:
+  ssid: ExampleLab
+  network: lab
+  security: wpa3
+  frequenciesGhz: [5, 6]
+---
+# Trusted devices may start connections to IoT devices; replies always pass.
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: trusted-to-iot}
+spec:
+  from: {zone: trusted}
+  to: {zone: iot}
+  action: allow
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: iot-to-trusted}
+spec:
+  from: {zone: iot}
+  to: {zone: trusted}
+  action: block
+  connectionStates: [NEW, INVALID]
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: lab-to-trusted}
+spec:
+  from: {zone: lab}
+  to: {zone: trusted}
+  action: block
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: trusted-to-lab}
+spec:
+  from: {zone: trusted}
+  to: {zone: lab}
+  action: block
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: lab-to-iot}
+spec:
+  from: {zone: lab}
+  to: {zone: iot}
+  action: block
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: iot-to-lab}
+spec:
+  from: {zone: iot}
+  to: {zone: lab}
+  action: block
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: lab-to-internal}
+spec:
+  from: {zone: lab}
+  to: {zone: internal}
+  action: block
+  connectionStates: [NEW, INVALID]
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: iot-to-internal}
+spec:
+  from: {zone: iot}
+  to: {zone: internal}
+  action: block
+  connectionStates: [NEW, INVALID]
+---
+# IoT reaches the console only for DNS, DHCP, time and mDNS (5353, so discovery can be forwarded); everything else to the console is blocked.
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: iot-to-gateway-services}
+spec:
+  from: {zone: iot}
+  to: {zone: gateway, ports: [53, 67, 123, 5353]}
+  protocol: udp
+  action: allow
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: iot-to-gateway-rest}
+spec:
+  from: {zone: iot}
+  to: {zone: gateway}
+  action: block
+  connectionStates: [NEW, INVALID]
+---
+# The lab reaches the console (DNS, DHCP, SSH, web UI) and the internet, nothing else at home.
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: lab-to-gateway}
+spec:
+  from: {zone: lab}
+  to: {zone: gateway}
+  action: allow
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: lab-to-internet}
+spec:
+  from: {zone: lab}
+  to: {zone: external}
+  action: allow
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: iot-to-internet}
+spec:
+  from: {zone: iot}
+  to: {zone: external}
+  action: allow
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: trusted-to-internet}
+spec:
+  from: {zone: trusted}
+  to: {zone: external}
+  action: allow
+---
+# Phase 2: the WiFi name the IoT devices already use moves onto the IoT network, so they keep
+# their name and password. Apply it only after phones and computers joined their new names.
+# Put that existing password in <data dir>/secrets/existing-home-wifi, mode 600.
+apiVersion: udm-reconciler/v1alpha1
+kind: WifiBroadcast
+metadata: {name: existing-home-wifi}
+spec:
+  ssid: ExistingHomeWifi
+  network: iot
+  security: wpa2
+  frequenciesGhz: [2.4, 5]
