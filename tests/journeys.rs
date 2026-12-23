@@ -989,3 +989,68 @@ fn a_wifi_name_with_several_passwords_is_refused_and_none_reaches_the_output() {
     assert!(p.out().contains("wifi-several-passwords"), "{}", p.out());
     assert!(!p.all().contains("guest-room-secret") && !p.all().contains("main-family-secret"), "{}", p.all());
 }
+
+// ---- review round two ---------------------------------------------------------------------------
+
+#[test]
+fn a_network_whose_dhcp_mode_changes_still_carries_the_settings_the_api_requires() {
+    let h = Harness::new("dhcp-mode");
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    h.standin.with(|s| {
+        let lab = s.networks.iter_mut().find(|n| n["name"] == "lab").unwrap();
+        lab["ipv4Configuration"]["dhcpConfiguration"] =
+            json!({"mode": "RELAY", "dhcpServerIpAddresses": ["192.168.40.2"]});
+    });
+    let a = h.apply_and_confirm();
+    assert_eq!(a.code(), 0, "{}", a.all());
+    h.standin.with(|s| {
+        let dhcp = &s.networks.iter().find(|n| n["name"] == "lab").unwrap()["ipv4Configuration"]["dhcpConfiguration"];
+        assert_eq!(dhcp["mode"], "SERVER", "{dhcp}");
+        assert_eq!(dhcp["leaseTimeSeconds"], 86400, "{dhcp}");
+        assert_eq!(dhcp["pingConflictDetectionEnabled"], true, "{dhcp}");
+        assert!(dhcp.get("dhcpServerIpAddresses").is_none(), "{dhcp}");
+    });
+    assert_eq!(h.run(&["plan"]).code(), 0);
+}
+
+#[test]
+fn a_refused_wifi_update_does_not_set_the_new_password_on_revert() {
+    let h = Harness::new("refused-update");
+    h.standin.with(|s| {
+        s.wifi[0]["securityConfiguration"] = json!({"type": "WPA2_WPA3_PERSONAL", "passphrase": "old-home-password",
+            "pmfMode": "OPTIONAL", "wpa3FastRoamingEnabled": false,
+            "saeConfiguration": {"anticloggingThresholdSeconds": 5, "syncTimeSeconds": 5}});
+        s.clients.retain(|c| c["id"] != "00000000-0000-4000-8000-000000000400");
+    });
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    append(&h, &format!("{API}kind: WifiBroadcast\nmetadata: {{name: home}}\nspec:\n  ssid: HomeWifi\n  network: iot\n  security: wpa2-wpa3\n  passwordFile: iot\n"));
+    let before = h.standin.writes().len();
+    // The only write of this run is the WiFi update, and the console refuses it.
+    h.standin.with(|s| s.fail_write = Some(s.writes + 1));
+    let (a, run) = unconfirmed_apply(&h);
+    assert_eq!(a.code(), 1, "{}", a.all());
+    assert_eq!(h.status(&run)["state"], "reverted", "{}", h.status(&run));
+    assert_eq!(h.standin.writes().len(), before + 1, "the revert must not write what never landed");
+    h.standin.with(|s| {
+        let w = s.wifi.iter().find(|w| w["name"] == "HomeWifi").unwrap();
+        assert_eq!(w["securityConfiguration"]["passphrase"], "old-home-password");
+    });
+}
+
+#[test]
+fn rollback_takes_the_lock_before_it_reads_the_run() {
+    let h = Harness::new("rollback-lock");
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    let first = h.runs().last().unwrap().clone();
+    h.set_config(|t| t.replacen("start: 192.168.40.6", "start: 192.168.40.50", 1));
+    std::thread::scope(|sc| {
+        let t = sc.spawn(|| h.run(&["apply", "--yes", "--confirm-within", "30", "--poll-ms", "50"]));
+        h.wait_state("awaiting-confirm", 15);
+        // Without --yes the old order stopped at the prompt, or at the drift check, before taking the lock.
+        let r = h.run(&["rollback", &first]);
+        assert_eq!(r.code(), 1, "{}", r.all());
+        assert!(r.err().contains("still in progress"), "{}", r.all());
+        assert_eq!(h.run(&["confirm"]).code(), 0);
+        assert_eq!(t.join().unwrap().code(), 0);
+    });
+}

@@ -617,6 +617,8 @@ fn cmd_rollback(o: &Opts) -> Result<i32, Fail> {
             .latest_run_in(&["confirmed"])
             .ok_or(Fail { code: EXIT_CONFIG, msg: "no confirmed run to roll back".into() })?,
     };
+    // Held from before the first read through the prompt: an apply confirmed meanwhile must not be overwritten.
+    let _lock = runtime(d.try_lock(&format!("rollback-{id}")))?;
     let Some(st) = d.status(&id) else { return fail(EXIT_CONFIG, format!("no such run {id}")) };
     let stopped = d.interrupted_runs().contains(&id);
     if !stopped && !["confirmed", "revert-incomplete", "aborted"].contains(&st.state.as_str()) {
@@ -646,7 +648,6 @@ fn cmd_rollback(o: &Opts) -> Result<i32, Fail> {
         eprintln!("not rolled back: pass --yes or answer yes at a terminal.");
         return Ok(EXIT_USAGE);
     }
-    let _lock = runtime(d.try_lock(&format!("rollback-{id}")))?;
     let mut runner = new_runner(&api, live_ids(&live), Befores::new(), Default::default(), o);
     d.log(&id, "rollback requested");
     let mut problems = runner.revert(&journal, &mut |l| {

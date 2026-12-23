@@ -21,6 +21,10 @@ pub struct Entry {
     /// A create's object name, so a create whose answer was lost can be found and deleted by name.
     #[serde(default)]
     pub object: Option<String>,
+    /// The restore sets the password this run applies, because the old one is unknown. It then undoes
+    /// nothing a refused or unsent update left alone, so the revert skips it while the object is untouched.
+    #[serde(default)]
+    pub fallback_restore: bool,
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -70,23 +74,26 @@ impl<'a> Runner<'a> {
         Ok(b)
     }
 
-    fn restore_body(&self, st: &Step) -> Option<Value> {
+    fn restore_body(&self, st: &Step) -> Option<(Value, bool)> {
         let before = self.befores.get(&before_key(st.kind, &st.name))?;
         let mut body = writable(before);
         if st.kind == Kind::Wifi && body["securityConfiguration"]["passphrase"].is_null() {
-            // The published schema requires a passphrase on every restore. Without the old one, the
-            // password this run applies keeps the restore accepted, so the network move is still undone.
+            // The WPA3 and WPA2/WPA3 personal variants require a passphrase on every write. Without the
+            // old one, the password this run applies keeps the restore accepted, so the move is still undone.
             let applied = st.op == Op::Update;
             let fallback = || {
                 let mut un = vec![];
                 let b = resolve(st.body.as_ref()?, &self.ids, &mut un);
                 b["securityConfiguration"]["passphrase"].as_str().map(String::from)
             };
-            if let Some(pw) = self.known_passwords.get(&st.name).cloned().or_else(|| applied.then(fallback).flatten()) {
+            if let Some(pw) = self.known_passwords.get(&st.name) {
                 body["securityConfiguration"]["passphrase"] = json!(pw);
+            } else if let Some(pw) = applied.then(fallback).flatten() {
+                body["securityConfiguration"]["passphrase"] = json!(pw);
+                return Some((body, true));
             }
         }
-        Some(body)
+        Some((body, false))
     }
 
     /// Runs the steps in order. On failure returns the error beside the journal of what already landed.
@@ -138,6 +145,7 @@ impl<'a> Runner<'a> {
                     restore: Some(cur),
                     pair: Some((from.to_string(), to.to_string())),
                     object: None,
+                    fallback_restore: false,
                 });
                 saved(journal);
                 self.api.call("PUT", &url, Some(&body))?;
@@ -152,6 +160,7 @@ impl<'a> Runner<'a> {
                     restore: None,
                     pair: None,
                     object: body["name"].as_str().map(String::from),
+                    fallback_restore: false,
                 });
                 saved(journal);
                 let created = self.api.post(path, &body)?;
@@ -172,7 +181,7 @@ impl<'a> Runner<'a> {
             }
             (_, Op::Update) => {
                 let id = st.id.clone().ok_or("update without id")?;
-                let restore = self.restore_body(st);
+                let (restore, fallback_restore) = self.restore_body(st).unzip();
                 let body = self.body(st)?;
                 journal.entries.push(Entry {
                     kind: st.kind,
@@ -182,13 +191,14 @@ impl<'a> Runner<'a> {
                     restore,
                     pair: None,
                     object: None,
+                    fallback_restore: fallback_restore.unwrap_or(false),
                 });
                 saved(journal);
                 self.api.put(&format!("{path}/{id}"), &body)?;
             }
             (_, Op::Delete) => {
                 let id = st.id.clone().ok_or("delete without id")?;
-                let restore = self.restore_body(st);
+                let restore = self.restore_body(st).map(|(b, _)| b);
                 journal.entries.push(Entry {
                     kind: st.kind,
                     name: st.name.clone(),
@@ -197,6 +207,7 @@ impl<'a> Runner<'a> {
                     restore,
                     pair: None,
                     object: None,
+                    fallback_restore: false,
                 });
                 saved(journal);
                 self.api.delete(&format!("{path}/{id}"))?;
@@ -273,10 +284,14 @@ impl<'a> Runner<'a> {
                 }
             }
             (_, Op::Update) => match &e.restore {
-                Some(b) => self
-                    .api
-                    .put(&format!("{path}/{}", e.id.clone().unwrap_or_default()), &remap_ids(b, &self.remap))
-                    .map(|_| ()),
+                Some(b) => {
+                    let url = format!("{path}/{}", e.id.clone().unwrap_or_default());
+                    let body = remap_ids(b, &self.remap);
+                    if e.fallback_restore && self.matches_apart_from_password(&url, &body) {
+                        return Ok(());
+                    }
+                    self.api.put(&url, &body).map(|_| ())
+                }
                 None => Err("no before-image was kept".into()),
             },
             (_, Op::Delete) => match &e.restore {
@@ -303,6 +318,16 @@ impl<'a> Runner<'a> {
                 None => Err("no before-image was kept".into()),
             },
         }
+    }
+
+    /// True when the console's object already equals `want`, passphrase aside (the console may not show it).
+    fn matches_apart_from_password(&self, url: &str, want: &Value) -> bool {
+        let mut want = want.clone();
+        if let Some(sec) = want.get_mut("securityConfiguration").and_then(|s| s.as_object_mut()) {
+            sec.remove("passphrase");
+        }
+        let mut d = vec![];
+        self.api.get(url).map(|now| subset_diff("", &want, &now, &mut d)).is_ok() && d.is_empty()
     }
 
     fn find_by_name(&self, path: &str, name: &str) -> Res<Option<Value>> {

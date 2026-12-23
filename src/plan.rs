@@ -133,12 +133,13 @@ fn fill_missing(base: &mut Value, defaults: &Value) {
     }
 }
 
-/// The PUT body for an object that exists: its own detail, the create-time settings the API requires
-/// where the console's object lacks them, then the declared values on top.
+/// The PUT body for an object that exists: its own detail with the declared values on top, then the
+/// create-time settings the API requires wherever the result lacks them. The fill comes last because
+/// the merge replaces a whole object when its type or mode changes, which drops what was filled earlier.
 fn update_body(live: &Value, create_defaults: &Value, want: &Value) -> Value {
     let mut body = writable(live);
-    fill_missing(&mut body, create_defaults);
     merge(&mut body, want);
+    fill_missing(&mut body, create_defaults);
     body
 }
 
