@@ -5,7 +5,7 @@ use crate::config::{self, Config, Ensure, DEFAULT_API_URL};
 use crate::exec::{before_key, Befores, Journal, Runner};
 use crate::live::{is_system, s, Live};
 use crate::plan::{self, applied_secret_path, live_ids, secret_path, Env, Kind, Op, Plan};
-use crate::store::{Dirs, DEFAULT_DIR, FINAL_STATES};
+use crate::store::{Dirs, LockGuard, DEFAULT_DIR, FINAL_STATES};
 use crate::util::{now_unix, read_secret, write_private};
 use serde_json::{json, Value};
 use std::io::{BufRead, IsTerminal, Write};
@@ -414,15 +414,17 @@ fn cmd_worker(o: &Opts) -> Result<i32, Fail> {
     let t = transport(&cfg, &d)?;
     let poll = Duration::from_millis(o.poll_ms.unwrap_or(1000));
     let window = o.confirm_within.unwrap_or(300);
-    // Held until this process ends, however it ends.
-    let _lock = match d.try_lock(&id) {
-        Ok(l) => l,
+    // Held until this process ends, however it ends, and let go just before the final status is
+    // written: whoever sees that status may start the next run at once, and this process lingers a moment.
+    let mut lock = match d.try_lock(&id) {
+        Ok(l) => Some(l),
         Err(e) => {
             d.set_status(&id, "aborted", &e, None);
             return Ok(EXIT_ERROR);
         }
     };
-    let abort = |msg: &str| -> Result<i32, Fail> {
+    let abort = |msg: &str, lock: &mut Option<LockGuard>| -> Result<i32, Fail> {
+        lock.take();
         d.set_status(&id, "aborted", msg, None);
         Ok(EXIT_ERROR)
     };
@@ -431,10 +433,10 @@ fn cmd_worker(o: &Opts) -> Result<i32, Fail> {
     let befores: Befores = runtime(d.read_json(&id, "before.json"))?;
     let (live, now) = match plan_now(&cfg, &d, &t) {
         Ok(x) => x,
-        Err(f) => return abort(&format!("could not re-read the console: {}", f.msg)),
+        Err(f) => return abort(&format!("could not re-read the console: {}", f.msg), &mut lock),
     };
     if plan::digest(&now) != plan::digest(&approved) {
-        return abort("the console changed after the plan was approved; nothing was written");
+        return abort("the console changed after the plan was approved; nothing was written", &mut lock);
     }
     let api = Api { t: &t, site: live.site_id.clone() };
     let mut ids = live_ids(&live);
@@ -444,7 +446,7 @@ fn cmd_worker(o: &Opts) -> Result<i32, Fail> {
             Ok(pw) => {
                 ids.insert(format!("secret:{file}"), pw);
             }
-            Err(e) => return abort(&e),
+            Err(e) => return abort(&e, &mut lock),
         }
     }
     let mut known = std::collections::BTreeMap::new();
@@ -461,7 +463,17 @@ fn cmd_worker(o: &Opts) -> Result<i32, Fail> {
     });
     if let Err(e) = result {
         d.log(&id, &format!("apply failed: {e}"));
-        return revert_and_finish(&d, &id, &mut runner, &journal, &cfg, &approved, &format!("apply failed: {e}"), &t);
+        return revert_and_finish(
+            &d,
+            &id,
+            &mut runner,
+            &journal,
+            &cfg,
+            &approved,
+            &format!("apply failed: {e}"),
+            &t,
+            &mut lock,
+        );
     }
     let after = touched_details(&api, &journal);
     let _ = d.write_json(&id, "after.json", &after);
@@ -478,11 +490,22 @@ fn cmd_worker(o: &Opts) -> Result<i32, Fail> {
                     }
                 }
             }
+            lock.take();
             d.set_status(&id, "confirmed", "changes kept", None);
             return Ok(EXIT_OK);
         }
         if now_unix() >= deadline {
-            return revert_and_finish(&d, &id, &mut runner, &journal, &cfg, &approved, "not confirmed in time", &t);
+            return revert_and_finish(
+                &d,
+                &id,
+                &mut runner,
+                &journal,
+                &cfg,
+                &approved,
+                "not confirmed in time",
+                &t,
+                &mut lock,
+            );
         }
         std::thread::sleep(poll);
     }
@@ -549,6 +572,7 @@ fn revert_and_finish(
     approved: &Plan,
     why: &str,
     t: &CurlTransport,
+    lock: &mut Option<LockGuard>,
 ) -> Result<i32, Fail> {
     d.set_status(id, "reverting", why, None);
     let after: Value = d.read_json(id, "after.json").unwrap_or(Value::Null);
@@ -567,6 +591,7 @@ fn revert_and_finish(
         Ok((_, again)) => plan::digest(&again) == plan::digest(approved),
         Err(_) => false,
     };
+    lock.take();
     if problems.is_empty() {
         let tail = if converged {
             "a new plan matches the pre-apply plan"
