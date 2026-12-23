@@ -20,7 +20,7 @@ back unless you confirm within five minutes.
 
 ## Contents
 
-[How it works](#how-it-works) · [Install](#install) · [API key](#create-the-api-key) · [Write the config](#write-the-config) ·
+[How it works](#how-it-works) · [Example session](#example-session) · [Install](#install) · [API key](#create-the-api-key) · [Write the config](#write-the-config) ·
 [First plan](#first-plan) · [Two-phase rollout](#two-phase-rollout) · [Apply, confirm, rollback](#apply-confirm-and-rollback) ·
 [Guards](#guards) · [Recovery](#recovery) · [Reference](#reference) · [Build](#build-from-source)
 
@@ -48,6 +48,133 @@ back unless you confirm within five minutes.
 
 Only objects the YAML names are touched. Anything else on the console is left alone, and nothing is deleted
 unless you write `ensure: absent`.
+
+## Example session
+
+The input is a Kubernetes-style YAML file. These three documents are excerpts from
+[`examples/three-vlans.yaml`](examples/three-vlans.yaml): a network, its WiFi name and one firewall policy.
+
+```yaml
+apiVersion: udm-reconciler/v1alpha1
+kind: Network
+metadata: {name: trusted}
+spec:
+  vlanId: 20
+  gateway: 192.168.20.1/24
+  dhcp: {start: 192.168.20.6, stop: 192.168.20.254}
+  zone: trusted
+  mdnsForwarding: true
+---
+apiVersion: udm-reconciler/v1alpha1
+kind: WifiBroadcast
+metadata: {name: trusted}
+spec:
+  ssid: ExampleTrusted
+  network: trusted
+  security: wpa2-wpa3
+  frequenciesGhz: [2.4, 5]
+---
+# Trusted devices may start connections to IoT devices; replies always pass.
+apiVersion: udm-reconciler/v1alpha1
+kind: FirewallPolicy
+metadata: {name: trusted-to-iot}
+spec:
+  from: {zone: trusted}
+  to: {zone: iot}
+  action: allow
+```
+
+`plan` prints what would change. It writes nothing. The output below is captured from the test stand-in
+(UniFi Network 11.0.99) with the whole example file, so the full plan has 23 creates and one reorder. Blocks
+between the ones shown are trimmed; the shown blocks are copied as printed:
+
+```text
+$ bin/udm-reconciler plan -f udm.yaml
+Site default (UniFi Network 11.0.99)
+
+Resource actions are indicated with the following symbols:
+  + create
+  ~ update in-place
+
+udm-reconciler will perform the following actions:
+
+  # Network/trusted will be created
+  + resource "Network" "trusted" {
+      + dhcp.start     = "192.168.20.6"
+      + dhcp.stop      = "192.168.20.254"
+      + gateway        = "192.168.20.1/24"
+      + mdnsForwarding = true
+      + vlanId         = 20
+      + zone           = "trusted"
+    }
+
+  # WifiBroadcast/trusted will be created
+  + resource "WifiBroadcast" "trusted" {
+      + frequenciesGhz = [2.4, 5]
+      + network        = "trusted"
+      + security       = "wpa2-wpa3"
+      + ssid           = "ExampleTrusted"
+    }
+
+  # FirewallPolicy/trusted-to-iot will be created
+  + resource "FirewallPolicy" "trusted-to-iot" {
+      + action    = "allow"
+      + from.zone = "trusted"
+      + to.zone   = "iot"
+    }
+
+  ... 20 more blocks ...
+
+  # PolicyOrder/iot->gateway will be updated in-place
+  ~ resource "PolicyOrder" "iot->gateway" {
+      ~ policies = ["iot-to-gateway-services", "iot-to-gateway-rest"]
+    }
+
+Plan: 23 to add, 1 to change, 0 to destroy.
+```
+
+`apply` shows the same plan, asks for `yes`, then saves before-images and hands the work to a worker. The
+prompt text is the program's own. The lines after it are the captured run, trimmed in the middle:
+
+```text
+$ bin/udm-reconciler apply -f udm.yaml
+...the plan above...
+
+Do you want to perform these actions?
+  Only 'yes' will be accepted to approve.
+
+  Enter a value: yes
+run 20261223T042629Z: applying in the background; it survives this SSH session closing.
+FirewallZone/trusted: Creation complete
+FirewallZone/iot: Creation complete
+FirewallZone/lab: Creation complete
+Network/trusted: Creation complete
+...
+PolicyOrder/iot->gateway: Modification complete
+
+Applied, awaiting confirmation. 23 added, 1 changed, 0 destroyed.
+Run `udm-reconciler confirm` from any session within 300 seconds to keep these changes; otherwise they are reverted.
+```
+
+Then, from this or any other session, within five minutes:
+
+```text
+$ bin/udm-reconciler confirm
+run 20261223T042629Z confirmed; the changes are kept.
+```
+
+The apply session then prints its last line, and a second `plan` shows nothing left to do:
+
+```text
+Apply complete! Resources: 23 added, 1 changed, 0 destroyed.
+
+$ bin/udm-reconciler plan -f udm.yaml
+Site default (UniFi Network 11.0.99)
+
+No changes. The console matches the declared state.
+
+Plan: 0 to add, 0 to change, 0 to destroy.
+```
 
 ## Install
 
