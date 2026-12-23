@@ -5,6 +5,7 @@ use crate::config::{self, Config, Ensure, DEFAULT_API_URL};
 use crate::exec::{before_key, Befores, Journal, Runner};
 use crate::live::{is_system, s, Live};
 use crate::plan::{self, applied_secret_path, live_ids, secret_path, Env, Kind, Op, Plan};
+use crate::render::{self, Style};
 use crate::store::{Dirs, LockGuard, DEFAULT_DIR, FINAL_STATES};
 use crate::util::{now_unix, read_secret, write_private};
 use serde_json::{json, Value};
@@ -40,6 +41,7 @@ options:
   --data-dir PATH         program data directory (default: /data/udm-reconciler)
   -o, --output FORMAT     human (default) or json
   --yes                   skip the confirmation prompt of apply and rollback
+  --no-color              plain output; also set by NO_COLOR, TERM=dumb or a pipe
   --confirm-within TIME   how long apply waits for confirm: 300, 90s or 5m (default 5m)
   --force                 rollback even if objects changed since the run
 
@@ -54,6 +56,7 @@ pub struct Opts {
     pub data_dir: Option<String>,
     pub json: bool,
     pub yes: bool,
+    pub no_color: bool,
     pub force: bool,
     pub confirm_within: Option<u64>,
     pub poll_ms: Option<u64>,
@@ -96,6 +99,7 @@ pub fn parse_args(args: &[String]) -> Result<Opts, String> {
                 other => return Err(format!("unknown output format {other:?}")),
             },
             "--yes" | "-y" => o.yes = true,
+            "--no-color" => o.no_color = true,
             "--force" => o.force = true,
             "--confirm-within" => {
                 let v = val("--confirm-within")?;
@@ -226,11 +230,22 @@ fn plan_exit(p: &Plan) -> i32 {
     }
 }
 
-fn print_plan(p: &Plan, json_out: bool) {
-    if json_out {
+fn out_style(o: &Opts) -> Style {
+    let no_color = std::env::var("NO_COLOR").ok();
+    let term = std::env::var("TERM").ok();
+    Style {
+        color: render::color_enabled(std::io::stdout().is_terminal(), o.no_color, no_color.as_deref(), term.as_deref()),
+    }
+}
+
+fn print_plan(p: &Plan, cfg: &Config, live: &Live, o: &Opts) {
+    if o.json {
         println!("{}", serde_json::to_string_pretty(p).unwrap_or_default());
     } else {
-        print!("{}", plan::render(p));
+        let names =
+            live_ids(live).into_iter().filter_map(|(k, id)| Some((id, k.split_once(':')?.1.to_string()))).collect();
+        let ctx = render::Context { cfg, priors: &befores_for(p, live), names: &names };
+        print!("{}", render::plan(p, &ctx, out_style(o)));
     }
 }
 
@@ -245,19 +260,29 @@ fn cmd_plan(o: &Opts) -> Result<i32, Fail> {
     let d = dirs(o);
     warn_interrupted(&d);
     let t = transport(&cfg, &d)?;
-    let (_, plan) = plan_now(&cfg, &d, &t)?;
-    print_plan(&plan, o.json);
+    let (live, plan) = plan_now(&cfg, &d, &t)?;
+    print_plan(&plan, &cfg, &live, o);
     Ok(plan_exit(&plan))
 }
 
-fn confirm_prompt(question: &str) -> bool {
+/// Asks at a terminal and accepts only `yes`. A non-terminal stdin never approves, so a script cannot
+/// apply or roll back by accident.
+fn ask(prompt: &str) -> bool {
     if !std::io::stdin().is_terminal() {
         return false;
     }
-    print!("{question} Type yes to continue: ");
+    print!("{prompt}");
     let _ = std::io::stdout().flush();
     let mut line = String::new();
     std::io::stdin().lock().read_line(&mut line).is_ok() && line.trim() == "yes"
+}
+
+fn confirm_prompt(question: &str) -> bool {
+    ask(&format!("{question} Type yes to continue: "))
+}
+
+fn apply_prompt() -> bool {
+    ask("\nDo you want to perform these actions?\n  Only 'yes' will be accepted to approve.\n\n  Enter a value: ")
 }
 
 fn befores_for(plan: &Plan, live: &Live) -> Befores {
@@ -282,16 +307,20 @@ fn cmd_apply(o: &Opts) -> Result<i32, Fail> {
     let d = dirs(o);
     let t = transport(&cfg, &d)?;
     warn_interrupted(&d);
-    let (_, plan) = plan_now(&cfg, &d, &t)?;
-    print_plan(&plan, o.json);
+    let (first_live, plan) = plan_now(&cfg, &d, &t)?;
+    print_plan(&plan, &cfg, &first_live, o);
+    let style = out_style(o);
     if !plan.refusals.is_empty() {
         eprintln!("apply refused: nothing was changed.");
         return Ok(EXIT_REFUSED);
     }
     if plan.steps.is_empty() {
+        if !o.json {
+            println!("\n{}", render::complete(render::totals(&plan), style));
+        }
         return Ok(EXIT_OK);
     }
-    if !o.yes && !confirm_prompt("Apply these changes?") {
+    if !o.yes && !apply_prompt() {
         eprintln!("not applied: pass --yes or answer yes at a terminal.");
         return Ok(EXIT_USAGE);
     }
@@ -348,18 +377,31 @@ fn cmd_apply(o: &Opts) -> Result<i32, Fail> {
     }
 
     let mut last = String::new();
+    let mut shown = 0usize;
+    let mut applied = false;
     loop {
         std::thread::sleep(Duration::from_millis(150));
         // Waiting on the child also reaps it, so a dead worker is never mistaken for a running one.
         let exited = child.try_wait().ok().flatten();
         let status = d.status(&id);
         if let Some(st) = &status {
+            // Every step has landed once the worker waits for confirmation or has been confirmed.
+            applied |= st.state == "awaiting-confirm" || st.state == "confirmed";
+            if !o.json {
+                // The status is read before the journal, so a journal read after "applied" is complete.
+                shown = print_progress(&d, &id, shown, applied, style);
+            }
             if st.state != last {
                 last = st.state.clone();
                 if !o.json {
-                    println!("{}: {}", st.state, st.message);
-                    if st.state == "awaiting-confirm" {
-                        println!("Run `udm-reconciler confirm` from any session within {window} seconds to keep these changes; otherwise they are reverted.");
+                    match st.state.as_str() {
+                        "applying" => {}
+                        "awaiting-confirm" => {
+                            let left = st.deadline_unix.map(|dl| dl.saturating_sub(now_unix())).unwrap_or(window);
+                            println!("\n{}", render::awaiting(render::totals(&again), left, style));
+                        }
+                        "confirmed" => println!("\n{}", render::complete(render::totals(&again), style)),
+                        _ => println!("{}: {}", st.state, st.message),
                     }
                 }
             }
@@ -386,6 +428,23 @@ fn cmd_apply(o: &Opts) -> Result<i32, Fail> {
             );
         }
     }
+}
+
+/// Prints a line for each action that has finished since the last call and returns how many have.
+/// The worker journals a write before it sends it, so an update, delete or reorder is finished only
+/// once the next entry exists or the run is applied; a create is finished once it carries its id.
+/// Reading the journal never touches the worker: an unreadable file is skipped until the next poll.
+fn print_progress(d: &Dirs, id: &str, shown: usize, applied: bool, style: Style) -> usize {
+    let Ok(journal) = d.read_json::<Journal>(id, "journal.json") else { return shown };
+    let n = journal.entries.len();
+    let done = match journal.entries.last() {
+        Some(last) if !applied && !(last.op == Op::Create && last.id.is_some()) => n - 1,
+        _ => n,
+    };
+    for e in journal.entries.iter().take(done).skip(shown) {
+        println!("{}", render::progress_line(e.kind, &e.name, e.op, style));
+    }
+    shown.max(done)
 }
 
 fn new_runner<'a>(

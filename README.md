@@ -101,7 +101,7 @@ Every kind except `Console` accepts `ensure: present` (default) or `ensure: abse
 **Secrets never go in the YAML.** A key named `password`, `passphrase`, `psk`, `apiKey` or `token` makes
 `validate` fail. Put each WiFi password in `/data/udm-reconciler/secrets/<name>` (the resource name, or the
 file named by `passwordFile`), mode 600, 8–63 characters. The plan reports a changed password as
-*changed (value not shown)*.
+`(sensitive value)` and never prints it.
 
 A WiFi name containing `CHANGE-ME` is a placeholder; the program refuses it until you rename it.
 
@@ -126,7 +126,27 @@ cd /data/udm-reconciler
 bin/udm-reconciler plan -f udm.yaml
 ```
 
-It prints each object to create (`+`), update (`~`) or delete (`-`), then any warnings and any refused step.
+The output follows `terraform plan`: the site and version, a legend of the symbols in use, one block per
+object under a `# Kind/name will be ...` heading (`+` green to create, `~` yellow to update in place, `-` red
+to destroy), then the totals:
+
+```text
+  # Network/iot will be updated in-place
+  ~ resource "Network" "iot" {
+      ~ ipv4Configuration.dhcpConfiguration.ipAddressRange.start = "192.168.30.6" -> "192.168.30.10"
+    }
+
+Plan: 23 to add, 1 to change, 0 to destroy.
+```
+
+Every step counts once; a policy reorder (`PolicyOrder`) counts as a change. A new object lists the fields the
+file declares, under the YAML names you wrote (`dhcp.start`, `to.ports`). An update lists only what
+changes, under the console's field names, with known ids shown as object names, and a delete lists what it removes with `-> null`. Passwords are never shown (`(sensitive value)`).
+Warnings and guard refusals appear in boxes after the totals; a refused plan reads `Plan blocked:` and its
+actions will not run. With nothing to do it prints `No changes.` and zero totals.
+
+Color is used only on a terminal. A pipe, `NO_COLOR`, `TERM=dumb` or `--no-color` keep the symbols and
+spacing and drop the color. `-o json` is unchanged.
 The exit code says what to do next: `0` nothing pending, `2` changes pending, `3` a guard refused something,
 `1` an error, `4` invalid config. `inventory` lists every network, WiFi name, zone, policy and the number of
 clients per network, each marked `declared`, `system` or `unmanaged`.
@@ -158,6 +178,13 @@ reconnect by themselves and need no re-pairing. Put the existing password in
 bin/udm-reconciler apply -f udm.yaml        # shows the plan, asks you to type yes
 bin/udm-reconciler confirm                  # from this or any other session, within 5 minutes
 ```
+
+`apply` shows the plan, asks `Do you want to perform these actions?` (only `yes` approves; `--yes` skips it),
+then prints the run ID and one `Kind/name: Creation complete` (or `Modification complete`, `Destruction complete`)
+line as each action finishes. When every action has landed it prints `Applied, awaiting confirmation.` with the
+totals and the seconds left. Only `confirm` turns that into `Apply complete! Resources: 23 added, 1 changed, 0 destroyed.`;
+a failed, aborted or timed-out run prints its state and the revert result and never claims success. An apply with
+nothing to do prints zero totals and starts no run.
 
 If you do nothing, the worker puts everything back after the window (`--confirm-within 90s` or `10m` changes
 it). Check that the console and your connection still work before you confirm.
@@ -222,7 +249,7 @@ udm-reconciler apply                    apply, then wait for confirm or revert
 udm-reconciler confirm [run]            keep an applied run
 udm-reconciler rollback [run]           undo a run from its before-images
 udm-reconciler inventory                list what the console holds
-options: -f FILE  --data-dir DIR  -o human|json  --yes  --confirm-within 5m  --force
+options: -f FILE  --data-dir DIR  -o human|json  --no-color  --yes  --confirm-within 5m  --force
 ```
 
 Exit codes: `0` nothing pending, `1` error, `2` changes pending, `3` refused by a guard, `4` invalid config,

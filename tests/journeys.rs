@@ -6,6 +6,11 @@ mod support;
 use serde_json::{json, Value};
 use support::*;
 
+/// Plan blocks align their `=` columns, so assertions compare with runs of spaces collapsed.
+fn squash(text: &str) -> String {
+    text.split(' ').filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
 fn pre_apply_snapshot(h: &Harness) -> Value {
     h.standin.snapshot()
 }
@@ -57,7 +62,7 @@ fn plan_is_read_only_and_converges_after_apply() {
     let h = Harness::new("plan");
     let p = h.run(&["plan"]);
     assert_eq!(p.code(), 2, "{}", p.all());
-    assert!(p.out().contains("23 to create, 0 to update, 0 to delete"), "{}", p.out());
+    assert!(p.out().contains("Plan: 23 to add, 1 to change, 0 to destroy."), "{}", p.out());
     assert!(h.standin.writes().is_empty(), "plan wrote: {:?}", h.standin.writes());
 
     let a = h.apply_and_confirm();
@@ -99,7 +104,7 @@ fn plan_with_a_wrong_api_key_is_an_error_not_a_change() {
 fn refused(h: &Harness, guard: &str) {
     let p = h.run(&["plan"]);
     assert_eq!(p.code(), 3, "{}", p.all());
-    assert!(p.out().contains(&format!("REFUSED [{guard}]")), "wanted {guard}: {}", p.out());
+    assert!(p.out().contains(&format!("Refused by guard {guard}")), "wanted {guard}: {}", p.out());
     let a = h.run(&["apply", "--yes"]);
     assert_eq!(a.code(), 3, "{}", a.all());
     assert!(h.standin.writes().is_empty(), "apply wrote despite a refusal: {:?}", h.standin.writes());
@@ -149,7 +154,7 @@ fn guard_refuses_deleting_a_network_with_clients_but_not_an_empty_one() {
     h.set_config(|t| t.replacen("  zone: iot\n  mdnsForwarding: true", "  zone: iot\n  ensure: absent", 1));
     let p = h.run(&["plan"]);
     assert_eq!(p.code(), 3, "{}", p.out());
-    assert!(p.out().contains("REFUSED [clients-present]") && p.out().contains("1 client(s)"), "{}", p.out());
+    assert!(p.out().contains("Refused by guard clients-present") && p.out().contains("1 client(s)"), "{}", p.out());
 
     let h2 = Harness::new("g-clients-empty");
     h2.add_network("iot", 30, "192.168.30.1", 24, "Internal");
@@ -195,7 +200,7 @@ fn guard_refuses_deleting_a_zone_that_still_has_networks() {
     );
     let p = h.run(&["plan"]);
     assert_eq!(p.code(), 3, "{}", p.out());
-    assert!(p.out().contains("REFUSED [zone-in-use]"), "{}", p.out());
+    assert!(p.out().contains("Refused by guard zone-in-use"), "{}", p.out());
 }
 
 // ---- apply, confirm, revert --------------------------------------------------------------
@@ -384,7 +389,7 @@ fn a_changed_password_shows_as_changed_without_its_value() {
     write_secret(&h.data.join("secrets/iot"), "a-brand-new-password-value");
     let p = h.run(&["plan"]);
     assert_eq!(p.code(), 2, "{}", p.all());
-    assert!(p.out().contains("securityConfiguration.passphrase: changed (value not shown)"), "{}", p.out());
+    assert!(squash(&p.out()).contains("securityConfiguration.passphrase = (sensitive value)"), "{}", p.out());
     assert!(!p.all().contains("a-brand-new-password-value"));
 }
 
@@ -401,7 +406,7 @@ fn a_console_that_echoes_passphrases_is_compared_directly() {
     });
     let p = h.run(&["plan"]);
     assert_eq!(p.code(), 2);
-    assert!(p.out().contains("passphrase: changed"), "{}", p.out());
+    assert!(squash(&p.out()).contains("passphrase = (sensitive value)"), "{}", p.out());
 }
 
 // ---- inventory and rollback -----------------------------------------------------------------
@@ -502,7 +507,7 @@ fn phase_two_moves_the_existing_wifi_name_to_iot_once_the_operator_has_left_it()
     // Phase 2 is refused while the operator's own wireless device still uses the name.
     let p = h.run(&["plan"]);
     assert_eq!(p.code(), 3, "{}", p.out());
-    assert!(p.out().contains("REFUSED [wifi-in-use]"), "{}", p.out());
+    assert!(p.out().contains("Refused by guard wifi-in-use"), "{}", p.out());
 
     // The operator re-joins through a new name (here: a wired link), then phase 2 applies.
     h.standin.with(|s| {
@@ -560,16 +565,16 @@ fn removing_or_editing_a_declared_value_reaches_the_console() {
     let p = h.run(&["plan"]);
     assert_eq!(p.code(), 2, "{}", p.all());
     for want in [
-        "source.trafficFilter: removed from the file -> unset",
-        "destination.trafficFilter.portFilter: removed from the file -> unset",
-        "ipProtocolScope.protocolFilter: removed from the file -> unset",
-        "description: removed from the file -> unset",
-        "connectionStateFilter: removed from the file -> unset",
-        "ipv4Configuration.dhcpConfiguration: removed from the file -> unset",
+        "source.trafficFilter = (removed from the file) -> null",
+        "destination.trafficFilter.portFilter = (removed from the file) -> null",
+        "ipProtocolScope.protocolFilter = (removed from the file) -> null",
+        "description = (removed from the file) -> null",
+        "connectionStateFilter = (removed from the file) -> null",
+        "ipv4Configuration.dhcpConfiguration = (removed from the file) -> null",
     ] {
-        assert!(p.out().contains(want), "missing {want:?} in {}", p.out());
+        assert!(squash(&p.out()).contains(want), "missing {want:?} in {}", p.out());
     }
-    assert!(!p.out().contains("Nothing to do"));
+    assert!(!p.out().contains("No changes."));
     let a = h.apply_and_confirm();
     assert_eq!(a.code(), 0, "{}", a.all());
     assert_eq!(h.run(&["plan"]).code(), 0, "a re-plan after the edit must converge");
@@ -702,7 +707,7 @@ fn rolling_back_a_password_change_makes_the_next_plan_show_it_again() {
     assert_eq!(r.code(), 0, "{}", r.all());
     let p = h.run(&["plan"]);
     assert_eq!(p.code(), 2, "the console holds the old password again: {}", p.all());
-    assert!(p.out().contains("securityConfiguration.passphrase: changed (value not shown)"), "{}", p.out());
+    assert!(squash(&p.out()).contains("securityConfiguration.passphrase = (sensitive value)"), "{}", p.out());
 }
 
 #[test]
@@ -919,10 +924,10 @@ fn plan_shows_a_schedule_or_mac_filter_added_in_the_app_and_unsets_it() {
     let p = h.run(&["plan"]);
     assert_eq!(p.code(), 2, "{}", p.all());
     for want in [
-        "schedule: removed from the file -> unset",
-        "source.trafficFilter.macAddressFilter: removed from the file -> unset",
+        "schedule = (removed from the file) -> null",
+        "source.trafficFilter.macAddressFilter = (removed from the file) -> null",
     ] {
-        assert!(p.out().contains(want), "missing {want:?} in {}", p.out());
+        assert!(squash(&p.out()).contains(want), "missing {want:?} in {}", p.out());
     }
     assert_eq!(h.apply_and_confirm().code(), 0);
     let after = policy(&h, "narrow").unwrap();
@@ -1053,4 +1058,157 @@ fn rollback_takes_the_lock_before_it_reads_the_run() {
         assert_eq!(h.run(&["confirm"]).code(), 0);
         assert_eq!(t.join().unwrap().code(), 0);
     });
+}
+
+// ---- Terraform-style human output ------------------------------------------------------------
+
+#[test]
+fn a_confirmed_apply_prints_one_completion_line_per_action_and_the_success_total() {
+    let h = Harness::new("out-confirmed");
+    let a = h.apply_and_confirm();
+    assert_eq!(a.code(), 0, "{}", a.all());
+    let out = a.out();
+    assert!(out.contains("Plan: 23 to add, 1 to change, 0 to destroy."), "{out}");
+    assert_eq!(out.matches(": Creation complete").count(), 23, "{out}");
+    assert_eq!(out.matches(": Modification complete").count(), 1, "{out}");
+    assert!(out.contains("PolicyOrder/iot->gateway: Modification complete"), "{out}");
+    assert!(out.contains("Apply complete! Resources: 23 added, 1 changed, 0 destroyed."), "{out}");
+    assert!(!out.contains('\x1b'), "a pipe must stay plain: {out:?}");
+}
+
+#[test]
+fn an_unconfirmed_apply_never_claims_success_and_says_it_was_reverted() {
+    let h = Harness::new("out-reverted");
+    let a = h.run(&["apply", "--yes", "--confirm-within", "2", "--poll-ms", "50"]);
+    assert_eq!(a.code(), 1, "{}", a.all());
+    let out = a.out();
+    assert!(out.contains("Applied, awaiting confirmation. 23 added, 1 changed, 0 destroyed."), "{out}");
+    assert!(out.contains("within 2 seconds") || out.contains("within 1 seconds"), "{out}");
+    assert!(out.contains("reverted: not confirmed in time"), "{out}");
+    assert!(!out.contains("Apply complete!"), "{out}");
+}
+
+#[test]
+fn a_failed_apply_reports_only_the_actions_that_finished_and_no_success() {
+    let h = Harness::new("out-failed");
+    h.standin.with(|s| s.fail_write = Some(9));
+    let a = h.run(&["apply", "--yes", "--confirm-within", "30", "--poll-ms", "50"]);
+    assert_eq!(a.code(), 1, "{}", a.all());
+    let out = a.out();
+    // The ninth write is the third WiFi create; the eight before it finished and it did not.
+    assert_eq!(out.matches(": Creation complete").count(), 8, "{out}");
+    assert!(out.contains("WifiBroadcast/iot: Creation complete"), "{out}");
+    assert!(!out.contains("WifiBroadcast/lab: Creation complete"), "{out}");
+    assert!(out.contains("reverted:") && out.contains("injected failure"), "{out}");
+    assert!(!out.contains("Apply complete!") && !out.contains("awaiting confirmation"), "{out}");
+}
+
+#[test]
+fn an_apply_with_nothing_to_do_shows_zero_totals_and_starts_no_run() {
+    let h = Harness::new("out-noop");
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    let runs = h.runs().len();
+    let a = h.run(&["apply"]);
+    assert_eq!(a.code(), 0, "{}", a.all());
+    let out = a.out();
+    assert!(out.contains("No changes."), "{out}");
+    assert!(out.contains("Plan: 0 to add, 0 to change, 0 to destroy."), "{out}");
+    assert!(out.contains("Apply complete! Resources: 0 added, 0 changed, 0 destroyed."), "{out}");
+    assert_eq!(h.runs().len(), runs, "no run, no prompt");
+}
+
+#[test]
+fn json_output_and_color_flags_leave_the_machine_output_alone() {
+    let h = Harness::new("out-json");
+    let p = h.run(&["plan", "-o", "json"]);
+    assert_eq!(p.code(), 2, "{}", p.all());
+    let v: Value = serde_json::from_str(&p.out()).expect("plan JSON is still a bare Plan object");
+    assert_eq!(v["steps"].as_array().unwrap().len(), 24);
+    assert!(v["steps"][0]["changes"][0].as_str().unwrap().contains("new custom zone"));
+    let with_flag = h.run(&["plan", "--no-color", "-o", "json"]);
+    assert_eq!(with_flag.out(), p.out());
+}
+
+#[test]
+fn a_destroy_plan_shows_what_goes_and_counts_it_as_a_destroy() {
+    let h = Harness::new("out-destroy");
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    h.set_config(|t| {
+        t.replace(
+            "metadata: {name: lab-to-internet}\nspec:",
+            "metadata: {name: lab-to-internet}\nspec:\n  ensure: absent",
+        )
+    });
+    let p = h.run(&["plan"]);
+    assert_eq!(p.code(), 2, "{}", p.all());
+    let out = p.out();
+    assert!(out.contains("  - destroy\n"), "{out}");
+    assert!(out.contains("# FirewallPolicy/lab-to-internet will be destroyed"), "{out}");
+    assert!(squash(&out).contains("- name = \"lab-to-internet\" -> null"), "{out}");
+    assert!(out.contains("Plan: 0 to add, 0 to change, 1 to destroy."), "{out}");
+    // The policy's zone ids come back as the zone names, through the id-to-name map print_plan builds.
+    let lab_zone =
+        h.standin.with(|s| s.zones.iter().find(|z| z["name"] == "lab").unwrap()["id"].as_str().unwrap().to_string());
+    assert!(squash(&out).contains("- source.zoneId = \"lab\" -> null"), "{out}");
+    assert!(!out.contains(&lab_zone), "no raw zone id: {out}");
+}
+
+#[test]
+fn an_order_only_plan_counts_the_reorder_as_the_one_change() {
+    let h = Harness::new("out-order");
+    assert_eq!(h.apply_and_confirm().code(), 0);
+    h.standin.with(|s| {
+        let held = s.ordering.values_mut().find(|(before, _)| before.len() == 2).expect("a pair with two policies");
+        held.0.reverse();
+    });
+    let p = h.run(&["plan"]);
+    assert_eq!(p.code(), 2, "{}", p.all());
+    let out = p.out();
+    assert!(out.contains("# PolicyOrder/iot->gateway will be updated in-place"), "{out}");
+    assert!(out.contains("~ policies = [\"iot-to-gateway-services\", \"iot-to-gateway-rest\"]"), "{out}");
+    assert!(out.contains("Plan: 0 to add, 1 to change, 0 to destroy."), "{out}");
+    assert!(!out.contains("  + create"), "only the symbols in use are listed: {out}");
+}
+
+/// Runs the binary with a pseudo-terminal as stdin and stdout, feeding it `input`.
+fn in_terminal(h: &Harness, args: &[&str], input: &str) -> String {
+    let q = |s: &str| format!("'{s}'");
+    let mut cmd = vec![q(env!("CARGO_BIN_EXE_udm-reconciler"))];
+    cmd.extend(args.iter().map(|a| q(a)));
+    cmd.extend(["-f".into(), q(&h.config.to_string_lossy()), "--data-dir".into(), q(&h.data.to_string_lossy())]);
+    let cmd = cmd.join(" ");
+    // The input pipe stays open for a few seconds: at its end `script` sends an end-of-file to the
+    // terminal, which would reach the prompt before the answer does.
+    let script = if cfg!(target_os = "macos") {
+        format!("(printf '{input}'; sleep 3) | script -q /dev/null sh -c \"{}\"", cmd.replace('"', "\\\""))
+    } else {
+        format!("(printf '{input}'; sleep 3) | script -qec \"{}\" /dev/null", cmd.replace('"', "\\\""))
+    };
+    let out = std::process::Command::new("sh")
+        .arg("-c")
+        .arg(script)
+        .env("SSH_CONNECTION", "192.168.1.20 50000 192.168.1.1 22")
+        .env_remove("NO_COLOR")
+        .env("TERM", "xterm")
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).replace('\r', "")
+}
+
+#[test]
+fn the_apply_prompt_at_a_terminal_accepts_only_yes_and_colors_the_plan() {
+    let h = Harness::new("out-prompt");
+    let declined = in_terminal(&h, &["apply"], "no\\n");
+    assert!(declined.contains("Do you want to perform these actions?"), "{declined}");
+    assert!(declined.contains("Only 'yes' will be accepted to approve."), "{declined}");
+    assert!(declined.contains("Enter a value: "), "{declined}");
+    assert!(declined.contains("\x1b[32m+\x1b[0m create"), "a terminal gets color: {declined:?}");
+    assert!(h.runs().is_empty(), "an answer other than yes starts no run");
+    assert!(h.standin.writes().is_empty());
+
+    let accepted = in_terminal(&h, &["apply", "--confirm-within", "1", "--poll-ms", "50"], "yes\\n");
+    assert!(accepted.contains("applying in the background"), "{accepted}");
+    assert!(accepted.contains("Creation complete"), "{accepted}");
+    assert!(!accepted.contains("Apply complete!"), "unconfirmed, so no success: {accepted}");
+    assert_eq!(h.runs().len(), 1);
 }
